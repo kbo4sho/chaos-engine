@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -51,6 +52,7 @@ export async function verifyGrandRelays(home, { url, record, shot, outDir }) {
     isMobile: true,
     hasTouch: true,
   });
+  await enableWorkshopFlags(p, 'course-grand');
   await p.tap("#map-link");
   await p.tap("#course-index summary");
   await p.tap("#grand-entry");

@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -51,6 +52,7 @@ export async function verifyDrives(home, { url, record, shot, outDir }) {
     record('stored-' + m.id, stored.part === fit.part && stored.socket === fit.socket, stored);
     return cues(p);
   };
+  await enableWorkshopFlags(p, 'course-drive');
   await p.tap('#map-link');
   await p.tap('#course-index summary');
   await p.tap('#drive-entry');

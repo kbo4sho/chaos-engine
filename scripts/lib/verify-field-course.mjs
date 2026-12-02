@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -55,6 +56,7 @@ export async function verifyFieldCourse(home, { url, record, shot, outDir }) {
     }
     throw Error('No recorded cue ' + kind);
   };
+  await enableWorkshopFlags(p, 'course-field');
   await p.tap('#map-link');
   await p.tap('#course-index summary');
   await p.tap('#field-entry');

@@ -32,6 +32,17 @@ it('rejects unknown, ambiguous and unattainable imports', () => {
     expect(sandboxStudy(M, new URLSearchParams(query)), query).toBeNull();
   }
 });
+it('imports both a player sheet and its returned take for editable measurement', () => {
+  const sheet = 'screened-slide/sheet/1/1n.au.3m/2c.8m.5y';
+  for (const action of ['fit', 'take']) {
+    const route = sheet + '/' + action + '/1.0';
+    const scene = sandboxStudy(null, new URLSearchParams({ shutters: route }));
+    expect(scene.machine.goals).toMatchObject([
+      { kind: 'exposure', tick: 59, x: 390, y: 130, source: { route } },
+      { kind: 'exposure', tick: 84, x: 310, y: 214, source: { route } },
+    ]);
+  }
+});
 it('uses the working rim as a point on a rotating body and records a missing load', () => {
   const actor = { position: { x: 11, y: 13 }, angle: Math.PI / 2, render: { machineShape: { r: 50 } } };
   const mark = { position: { x: 11, y: 49 } },

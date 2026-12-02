@@ -26,7 +26,7 @@ Preconditions:
 - **Lesson.** Call `ChaosEngine.loadLesson({ id:'sample-lesson', hideControls:false, simulation:{ spawnObjects:[{ type:'circle', x:220, y:140, label:'sample-ball' }] } })`. `ChaosEngine.getState().lessonActive` is true and `#obj-count` is non-zero.
 - **Proof.** Screenshot the empty world after CLEAR and the lesson world after load. Do not skip CLEAR's animation by calling an internal finish helper unless the user-visible button path already ran.
 
-The save/load journey already drives `loadLesson` as a precondition of persistence. CLEAR is a separate entry; if you cannot wait out the animation, report that path incomplete.
+Run `./scripts/verify-chaos-engine drive sandbox-controls`. The journey waits for CLEAR, exercises the lesson host, verifies toolbar restoration, then pauses the scene and decodes the downloaded SNAP PNG. It checks for the lesson ball and the pause label in their respective image regions.
 
 ## Gotchas
 

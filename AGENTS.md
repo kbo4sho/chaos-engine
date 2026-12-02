@@ -1,6 +1,6 @@
 # Chaos Engine agent instructions
 
-This is a public Matter.js physics sandbox. Use generic sample data only (`sample-lesson`, `sample-ball`). Never put children's names or family information in code, commits, screenshots, saves, or PR text.
+This is a public physics sandbox. Use generic sample data only (`sample-lesson`, `sample-ball`). Never put children's names or family information in code, commits, screenshots, saves, or PR text.
 
 ## Required before any behavior or UI change ships
 

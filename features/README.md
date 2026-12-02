@@ -1,6 +1,6 @@
 # Chaos Engine verification map
 
-This directory is the maintained source for verifying the user-facing behavior of Chaos Engine, the Matter.js 2D physics sandbox at `index.html`. Read this index before driving the app, then use the matching feature file as the recipe.
+This directory is the maintained source for verifying the user-facing behavior of Chaos Engine, the Rapier2D physics sandbox at `index.html`. Read this index before driving the app, then use the matching feature file as the recipe.
 
 A copy of the same map lives at `.cursor/skills/verify-chaos-engine/features/` so the skill stays self-contained. Edit both when a journey changes.
 
@@ -47,11 +47,12 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Example scenes](./example-scenes.md) covers the three built-in LOAD menu showcases, their descriptions, and slot isolation.
 - [Example scenes on a phone](./example-scenes-mobile.md) covers iPhone / Android tap loading of those examples and the user slots.
 - [UI layout](./ui-layout.md) covers save-cluster overflow, hint wrapping, and control clipping at 390px and 1280px. **Standard journey — run on every change.**
+- [World renderer](./world-renderer.md) covers instanced drawing, device resolution, context recovery and the Canvas override.
 - [Spawn objects](./spawn-objects.md) covers tool pick, canvas tap, slingshot, and the object counter.
 - [Dino](./dino.md) covers the dinosaur tool, T. rex / triceratops / long-neck types, and save/load of the chosen type.
 - [Car](./car.md) covers the car tool, sports / pickup / bus types, and save/load of the chosen type.
 - [Rocket](./rocket.md) covers the rocket tool, finned / shuttle / firework types, and save/load of the chosen type.
-- [Chaos actions](./chaos-actions.md) covers EXPLODE, RAIN, PAUSE, and other chaos-bar one-shots.
+- [Chaos actions](./chaos-actions.md) covers EXPLODE, RAIN, PAUSE, FREEZE, and both slow-motion controls.
 - [Gravity](./gravity.md) covers Earth / Moon / Mars / Jupiter / Space presets and the planet label.
 - [Sandbox controls](./sandbox-controls.md) covers CLEAR, SNAP, and the lesson host API that replaces the current scene.
 

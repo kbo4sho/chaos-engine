@@ -4,6 +4,7 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { saveBrowserFile } from './save-browser-file.mjs';
+import { configureWorkshopFlags } from './verify-workshop-flags.mjs';
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const patch = '\n/* sample-lesson */\n';
@@ -65,7 +66,10 @@ async function portableOrigin(source) {
       }
     }
   });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(3011, '127.0.0.1', resolve);
+  });
   return {
     url: 'http://127.0.0.1:' + server.address().port + root,
     states,
@@ -92,6 +96,7 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
       });
     };
     await start.goto(host.url);
+    await configureWorkshopFlags(start, 'offline-workshop');
     const opened = new Promise((done) => start.once('popup', done));
     await start.click('#puzzle-launcher');
     const p = await opened;
@@ -214,14 +219,17 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
     await sandbox.waitForSelector('#puzzle-launcher');
     await sandbox.waitForFunction(
       () =>
-        document.querySelector('canvas')?.width > 0 &&
-        typeof window.Matter?.Engine?.create === 'function',
+        document.querySelector('canvas')?.width > 0 && engine.ready &&
+        ChaosEngine.getRenderState().bodies.count > 4,
     );
     record(
       'native-sandbox-launches-with-no-origin',
       new URL(sandbox.url()).pathname === new URL(host.url).pathname,
       sandbox.url(),
     );
+    await sandbox.waitForFunction(() => window.__chaosRenderStats?.drawCalls > 0);
+    const renderer = await sandbox.evaluate(() => window.__chaosRenderStats);
+    record('offline-world-uses-cached-webgl-renderer', renderer.renderer === 'webgl2' && renderer.drawCalls < 10, renderer);
     await sandbox.close();
     await offline.click('#generate');
     await offline.waitForFunction(() => location.hash.startsWith('#press-'));
@@ -245,14 +253,16 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
       single.name,
     );
     await separate.close();
-    for (const [name, route, selector] of [
+    for (const [name, route, selector, flag] of [
       ['discovery', 'discovery/', '#discovery-settings button'],
-      ['double', 'discovery/double.html', '#double-controls button, #double-play'],
-      ['operator', 'control-room/', '#op-act option'],
-      ['commission', 'test-bay/', '#bay-act option'],
-      ['fault', 'fault-desk/', '#case-select option'],
+      ['double', 'discovery/double.html', '#double-controls button, #double-play', 'double-exposures'],
+      ['operator', 'control-room/', '#op-act option', 'control-room'],
+      ['commission', 'test-bay/', '#bay-act option', 'test-bay'],
+      ['fault', 'fault-desk/', '#case-select option', 'fault-desk'],
     ]) {
-      await offline.goto(new URL(route, base).href);
+      const address = new URL(route, base);
+      if (flag) address.searchParams.set('flags', flag);
+      await offline.goto(address.href);
       await offline.waitForSelector(selector);
       record('offline-station-' + name, true, await offline.title());
     }
@@ -286,6 +296,7 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
       'service-worker-delivered-the-campaign-and-station-pages',
       sources.some((s) => s.endsWith('/discovery/double.html')) &&
         sources.some((s) => s.endsWith('/bench-release.js')) &&
+        sources.some((s) => s.endsWith('/vendor/rapier-0.19.3.js')) &&
         sources.some((s) => s === new URL(host.url).pathname),
       { distinct: [...new Set(sources)].length },
     );

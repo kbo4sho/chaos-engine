@@ -22,12 +22,18 @@ function gamePath(path) {
       'index.html',
       'one-part-missing.html',
       'save-codec.js',
+      'flags.js',
       'examples/chaos-examples.js',
       'puzzle-offline-worker.js',
       'vendor/VT323-Regular.woff2',
       'vendor/VT323-OFL.txt',
       'vendor/MATTER-LICENSE',
       'vendor/matter-0.20.0.min.js',
+      'engine/physics.js',
+      'engine/particles.js',
+      'engine/webgl2-renderer.js',
+      'vendor/rapier-0.19.3.js',
+      'vendor/RAPIER-LICENSE',
     ].includes(path) || /^one-part-missing\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.(?:html|js|css)$/.test(path)
   );
 }

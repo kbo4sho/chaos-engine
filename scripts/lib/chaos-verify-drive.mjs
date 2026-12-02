@@ -1028,7 +1028,20 @@ async function driveCarRocket(page) {
   result.expected = 'three car types and three rocket types spawn, persist through save/load, and clear on desktop and phone';
 }
 
+async function driveNativeSandbox(page) {
+  const { verifyNativeSandbox } = await import('./verify-native-sandbox.mjs');
+  await verifyNativeSandbox(page, journey, { url, record, shot, outDir });
+  const errors = consoleLines.filter(line => /^\[(error|pageerror)\]/.test(line));
+  record('no-runtime-errors', errors.length === 0, errors);
+  result.passed = result.failures.length === 0;
+}
+
 const journeys = {
+  'world-renderer': driveNativeSandbox,
+  'spawn-objects': driveNativeSandbox,
+  'chaos-actions': driveNativeSandbox,
+  'gravity': driveNativeSandbox,
+  'sandbox-controls': driveNativeSandbox,
   'offline-workshop': async page => {
     const {verifyOfflineWorkshop} = await import('./verify-offline-workshop.mjs');
     await verifyOfflineWorkshop(page,{url,record,shot,outDir});
@@ -1280,7 +1293,10 @@ const browser = await launch({
   headless: 'new',
   userDataDir,
   args: [
-    '--disable-gpu',
+    '--enable-gpu',
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+    '--disable-background-networking',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost',
     '--disable-dev-shm-usage',
     '--window-size=1280,800'
   ]

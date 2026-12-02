@@ -1,6 +1,6 @@
 import { lessons, exposures, simulate, radius } from './experiments.js';
 import { rigs, doubleRun, tolerance } from './double-rigs.js';
-import { readTake, readSheet, certifySheet } from './shutter-sheet.js';
+import { readTake, readSheet } from './shutter-sheet.js';
 import { readSetupAddress, studyPage } from './setup-address.js';
 
 function within(values, settings) {
@@ -57,8 +57,9 @@ export function sandboxStudy(M, args) {
       )
     )
       return null;
-    if (sheet && !certifySheet(M, sheet.base, rig.shots).route) return null;
-    if (take.settings && doubleRun(M, rig, fit).count !== 2) return null;
+    // The desk certifies player sheets with its authored solver. The editable
+    // sandbox loads their settings and measures the marked positions anew.
+    if (take.settings && !sheet && doubleRun(M, rig, fit).count !== 2) return null;
     machine = rig.make(...fit.map((v, i) => rig.controls[i].values[v]));
     title = rig.title;
     marks = rig.shots.map((s) => ({ actor: s.kind, tick: s.tick, x: s.x, y: s.y, r: tolerance }));

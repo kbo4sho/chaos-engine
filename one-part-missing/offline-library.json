@@ -1,9 +1,24 @@
 {
   "format": 1,
-  "version": "cfe798595d7ad9d3",
-  "benchVersion": "b94fec646f07",
-  "bytes": 2641797,
+  "version": "c3baa961984d5283",
+  "benchVersion": "9a4557e4cb48",
+  "bytes": 4435868,
   "assets": [
+    {
+      "path": "engine/particles.js",
+      "size": 4093,
+      "hash": "e5517499b17043454be14980f4bcf507a24ac2fc73068727c931ee88a0e5b3e6"
+    },
+    {
+      "path": "engine/physics.js",
+      "size": 56145,
+      "hash": "c7bff19903c3e40660df77e8e2f4d4cc823587e195a7f7dcefbee5107e9913fd"
+    },
+    {
+      "path": "engine/webgl2-renderer.js",
+      "size": 19351,
+      "hash": "aa0aae4df2a764766e6c30face9035d83e30165980e55f4769ac7d1af933c5e6"
+    },
     {
       "path": "examples/chaos-examples.js",
       "size": 821,
@@ -16,8 +31,8 @@
     },
     {
       "path": "index.html",
-      "size": 824793,
-      "hash": "2b5f1fcfe17fa871097056d47f06a67fdd7383325bb88de66512febb56c5c207"
+      "size": 832118,
+      "hash": "a9c3cd56da8cc0b637c4bf2e9f01bbac8a29d3d2f5faf3f2a1db1ad0f14550d3"
     },
     {
       "path": "one-part-missing.html",
@@ -61,8 +76,8 @@
     },
     {
       "path": "one-part-missing/bench-release.js",
-      "size": 536735,
-      "hash": "b94fec646f07dee2d7687dcb5d4815b0fe53f55554c6ba8e3129afb99442d57c"
+      "size": 536821,
+      "hash": "9a4557e4cb484306d54f83ce49092a4a2f631adb16edcfc46bc1db25ab6e284e"
     },
     {
       "path": "one-part-missing/bench.css",
@@ -246,8 +261,8 @@
     },
     {
       "path": "one-part-missing/discovery/sandbox-study.js",
-      "size": 2841,
-      "hash": "711c56b6a05680ac6eb89184eb8f7f7f7620bb27d3f453e8d9fee9cac3ce107e"
+      "size": 2915,
+      "hash": "4498b9aa440f79e2cd4048b44cf89710f0c42d0174c9724771c4423964797d39"
     },
     {
       "path": "one-part-missing/discovery/setup-address.js",
@@ -392,7 +407,7 @@
     {
       "path": "one-part-missing/index.html",
       "size": 40363,
-      "hash": "3da071c4a3c4e3a5e4d6e919c24299e603c7b8bc5fd3c9a78ff7743929297012"
+      "hash": "0a9df1944c6d2fec15b85bda6b6f2b584ed3c84493459edd2cefb7ce8f92498a"
     },
     {
       "path": "one-part-missing/learning.js",
@@ -506,8 +521,8 @@
     },
     {
       "path": "one-part-missing/portable.js",
-      "size": 5346,
-      "hash": "983fcdf6be77fb00ddfea5c38a5b0d2fc7ff69ee1219a9ae494f3a1b32c2586d"
+      "size": 5447,
+      "hash": "2d52b9a8ffe57f15b2307de24d3cd63267b915e3385c43dd78ffe5dfce7b1574"
     },
     {
       "path": "one-part-missing/practice-targets.js",
@@ -641,13 +656,13 @@
     },
     {
       "path": "one-part-missing/sandbox-shutters.js",
-      "size": 2819,
-      "hash": "86be20147386ec17718c9c60e1ffa1384d2b65322467e33704b5263ae1a0ba1c"
+      "size": 2850,
+      "hash": "163ecbc4786545a50a12d1dc4afb98d00e3c51cd573efcc1c1d24344fe854be0"
     },
     {
       "path": "one-part-missing/sandbox.js",
-      "size": 6636,
-      "hash": "873c47854cc9125e32743813e90c7999d58ab13801ce3461ce41b53167071665"
+      "size": 6926,
+      "hash": "79baa92d90a593f3e5f682cf5faefa292345d4c4476c5e31671617d95ed7105d"
     },
     {
       "path": "one-part-missing/sort-art.js",
@@ -751,18 +766,23 @@
     },
     {
       "path": "puzzle-offline-worker.js",
-      "size": 9576,
-      "hash": "7f45d365e47a4ebe58e478e29cc935ac32ca80dbbf810a4baf940a5fdf1ee6a1"
+      "size": 9749,
+      "hash": "bc8988d1b2714e928d6388f12638efe035e53f7e633d1662a0f19b6e2361d6dd"
     },
     {
       "path": "save-codec.js",
-      "size": 4157,
-      "hash": "e6024e32b3e3a8615ac47ef6f11cf3fc8f28ca4b650af6dba6ae97e532734687"
+      "size": 4158,
+      "hash": "9f356042efc96fcdbc64e8fc5460176cf779fd5a83ff2de721f3518c560d9340"
     },
     {
       "path": "vendor/MATTER-LICENSE",
       "size": 1092,
       "hash": "ed182087be5b26734aa6d4789743de3a97417950e8c1e3ff2e3d19c6462720d3"
+    },
+    {
+      "path": "vendor/RAPIER-LICENSE",
+      "size": 11357,
+      "hash": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
     },
     {
       "path": "vendor/VT323-OFL.txt",
@@ -778,6 +798,11 @@
       "path": "vendor/matter-0.20.0.min.js",
       "size": 83476,
       "hash": "72d30be0f579eb02ce1e0b6f9d359a4f392e6837e5a26ba8be5dbee7f88e24ae"
+    },
+    {
+      "path": "vendor/rapier-0.19.3.js",
+      "size": 1695044,
+      "hash": "84d6761f2f36b0f0d6b7d7dd472c0e421791dece0fa206d526b5b77e9ee7d4b7"
     }
   ]
 }

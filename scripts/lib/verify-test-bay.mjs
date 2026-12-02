@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { jobs, stampPrefix } from '../../one-part-missing/test-bay/station.js';
 import { batchBenchmarks } from './batch-benchmarks.mjs';
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 export async function verifyTestBay(home, { url, record, shot, outDir }) {
   const opening = new Promise((r) => home.once('popup', r));
   await home.goto(url);
@@ -39,9 +40,11 @@ export async function verifyTestBay(home, { url, record, shot, outDir }) {
       (prefix) => Object.fromEntries(Object.entries(localStorage).filter(([k]) => k.startsWith(prefix))),
       stampPrefix,
     );
+  await enableWorkshopFlags(p, 'test-bay');
   await p.click('#map-link');
   await p.click('#course-index summary');
-  await p.click('#batch-entry');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), p.click('#batch-entry')]);
+  await enableWorkshopFlags(p, 'test-bay');
   await head(p, jobs[0]);
   record(
     'phone-ready',

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cases } from '../../one-part-missing/fault-desk/cases.js';
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 export async function verifyFaultDesk(home, { url, outDir, record, shot }) {
   await home.goto(url);
   const pp = new Promise((r) => home.once('popup', r));
@@ -18,9 +19,11 @@ export async function verifyFaultDesk(home, { url, outDir, record, shot }) {
     hasTouch: true,
   });
   await p.bringToFront();
+  await enableWorkshopFlags(p, 'fault-desk');
   await p.click('#map-link');
   await p.click('#course-index summary');
-  await p.click('#fault-entry');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), p.click('#fault-entry')]);
+  await enableWorkshopFlags(p, 'fault-desk');
   const read = (q, id) => q.$eval('#' + id, (e) => e.textContent);
   const head = (q, j) =>
     q.waitForFunction(

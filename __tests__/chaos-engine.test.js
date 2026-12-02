@@ -7,6 +7,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
 import path from 'path';
+import { installSandboxPhysics, releaseSandboxOnClose } from './helpers/rapier-sandbox.js';
 
 let dom, document, html, scriptContent;
 
@@ -410,7 +411,7 @@ describe('Winch Tool', () => {
     expect(source).toContain('function toggleWinch(entry)');
     expect(source).toContain('entry.targetLength = reelingOut ? entry.maxLength : entry.minLength');
     expect(source).toContain('entry.constraint.length = nextLength');
-    expect(scriptContent).toContain('updateWinches(timeScale);');
+    expect(scriptContent).toContain('updateWinches(stepScale);');
   });
 
   it('should render accessible feedback and clean selection/cables on tool change, Snip, Eraser, or Clear', () => {
@@ -769,7 +770,7 @@ describe('Zipline Tool', () => {
     expect(source).toContain('entry.progress = getZiplineStep');
     expect(source).toContain('Body.setPosition(entry.body');
     expect(source).toContain('if (entry.progress >= 1) releaseZipline(entry, true)');
-    expect(scriptContent).toContain('updateZiplines(timeScale);');
+    expect(scriptContent).toContain('updateZiplines(stepScale);');
   });
 
   it('should render cable feedback and clean selection and rides on tool change, Eraser, or Clear', () => {
@@ -839,7 +840,7 @@ describe('Press Tool', () => {
     expect(source).toContain('body.pressCount = (body.pressCount || 0) + 1');
     expect(source).toContain('Body.setVelocity(body');
     expect(source).toContain('function updatePresses(timeScale = 1)');
-    expect(scriptContent).toContain('updatePresses(timeScale);');
+    expect(scriptContent).toContain('updatePresses(stepScale);');
     expect(scriptContent).toContain('!pair.bodyA.isPressPart && !pair.bodyB.isPressPart');
     expect(source).toContain('PRESS_MAX_PASSES = 3');
   });
@@ -1182,7 +1183,7 @@ describe('Piston Tool', () => {
     expect(source).toContain('body.isPiston = true');
     expect(source).toContain('entry.targetX = extending ? entry.extendedX : entry.retractedX');
     expect(source).toContain('Body.setPosition(entry.body, { x:step.x, y:entry.y }, true)');
-    expect(scriptContent).toContain('updatePistons(timeScale)');
+    expect(scriptContent).toContain('updatePistons(stepScale)');
   });
 
   it('should provide touch targeting, rendering, feedback, and cleanup', () => {
@@ -1255,7 +1256,7 @@ describe('Hatch Tool', () => {
     expect(source).toContain('entry.targetAngle = opening ? entry.direction * Math.PI / 2 : 0');
     expect(source).toContain('Body.setPosition(entry.body, center, true)');
     expect(source).toContain('Body.setAngle(entry.body, angle, true)');
-    expect(scriptContent).toContain('updateHatches(timeScale)');
+    expect(scriptContent).toContain('updateHatches(stepScale)');
   });
 
   it('should provide touch targeting, rendering, feedback, and cleanup', () => {
@@ -1403,8 +1404,8 @@ describe('Elevator Tool', () => {
     expect(source).toContain('Body.setPosition(entry.body');
     expect(source).toContain('function isBodyOnElevator(body, entry');
     expect(source).toContain('Matter.Sleeping.set(body, false)');
-    expect(source).toContain('Body.translate(body, { x:0, y:deltaY }, true)');
-    expect(scriptContent).toContain('updateElevators(timeScale)');
+    expect(source).toContain('Body.translate(body, { x:0, y:deltaY }, true, timeScale)');
+    expect(scriptContent).toContain('updateElevators(stepScale)');
   });
 
   it('should provide touch targeting, feedback, rendering, Eraser cleanup, and Clear cleanup', () => {
@@ -4576,9 +4577,9 @@ describe('Balloon Popping', () => {
     expect(popSection).toContain('balloonBody.balloonPopped = true');
     expect(popSection).toContain('balloonBody.render?.color');
     expect(popSection).toContain('i < BALLOON_POP_BURST_PARTICLES');
-    expect(popSection).toContain('isConfetti: true');
+    expect(popSection).toContain('ChaosParticles.CONFETTI');
     expect(popSection).toContain('i < BALLOON_POP_STRING_PARTICLES');
-    expect(popSection).toContain('isBalloonString: true');
+    expect(popSection).toContain('ChaosParticles.STRING');
     expect(popSection).toContain('playSound(1200 + Math.random() * 400');
     expect(popSection).toContain('playSound(300, 0.04');
     expect(popSection).toContain('hapticThrottled([8], 40)');
@@ -4591,7 +4592,6 @@ describe('Balloon Popping', () => {
     expect(popSection).toContain('connectedConstraints.add(c)');
     expect(popSection).toContain('Composite.remove(world, c)');
     expect(popSection).toContain('Composite.remove(world, balloonBody)');
-    expect(popSection).toContain('bodyTrails.delete(balloonBody.id)');
     expect(popSection).toContain('shatterDebounce.delete(balloonBody.id)');
     expect(popSection).toContain('portalCooldowns.delete(balloonBody.id)');
     expect(popSection).toContain('megaBounceOriginal.delete(balloonBody.id)');
@@ -4603,7 +4603,7 @@ describe('Balloon Popping', () => {
     const collisionSection = extractSection('// Balloon pop on hard impact', '// Pixel dust cloud on hard wall/floor impact');
     expect(collisionSection).toContain('const balloonBody = pair.bodyA.isBalloon');
     expect(collisionSection).toContain('!balloonHitter.isStatic');
-    expect(collisionSection).toContain('const balloonRelVel = getRelativeVelocity(balloonBody, balloonHitter)');
+    expect(collisionSection).toContain('const balloonRelVel = pair.impactSpeed ?? getRelativeVelocity(balloonBody, balloonHitter)');
     expect(collisionSection).toContain('balloonRelVel > BALLOON_POP_REL_VELOCITY');
     expect(collisionSection).toContain('popBalloon(balloonBody, balloonRelVel)');
     expect(collisionSection).toContain('return;');
@@ -4615,8 +4615,8 @@ describe('Balloon Popping', () => {
   });
 
   it('should draw balloon string particles as falling curls', () => {
-    expect(scriptContent).toContain('} else if (p.isBalloonString) {');
-    expect(scriptContent).toContain('ctx.quadraticCurveTo(p.size, 0, 0, p.size * 3)');
+    expect(scriptContent).toContain('} else if (mode === STRING) {');
+    expect(scriptContent).toContain('ctx.quadraticCurveTo(s, 0, 0, s * 3)');
   });
 });
 
@@ -4853,8 +4853,9 @@ describe('Keyboard Shortcuts', () => {
 // ============================================
 
 describe('Physics Engine Setup', () => {
-  it('should create Matter.js engine', () => {
+  it('should initialize the Rapier engine', () => {
     expect(scriptContent).toContain('Engine.create(');
+    expect(html).toContain('ChaosPhysics.initialize(Rapier, readBodyMotion)');
   });
 
   it('should set up walls', () => {
@@ -4951,8 +4952,8 @@ describe('Haptic Feedback', () => {
   });
 
   it('should throttle hard collision haptics', () => {
-    expect(scriptContent).toContain('if (relVel > 8)');
-    expect(scriptContent).toContain('hapticThrottled([10])');
+    expect(scriptContent).toContain('if (relVel > 8 && impactBursts < (crowded ? 4 : 32))');
+    expect(scriptContent).toContain('hapticThrottled(impactHaptic)');
   });
 });
 
@@ -4987,15 +4988,15 @@ describe('Impact Combo System', () => {
     expect(comboSection).toContain('comboBest = Math.max(comboBest, comboCount)');
     expect(comboSection).toContain('if (comboCount < 3) return;');
     expect(comboSection).toContain('playSound(pitch, 0.07');
-    expect(comboSection).toContain('isConfetti: true');
+    expect(comboSection).toContain('ChaosParticles.CONFETTI');
     expect(comboSection).toContain('COMBO_MILESTONES.includes(comboCount)');
     expect(comboSection).toContain('hapticThrottled([8, 20, 8], 80)');
     expect(comboSection).toContain('playBoom()');
   });
 
   it('should hook combos into collision energy and decay them over time', () => {
-    expect(scriptContent).toContain('registerImpactCombo(relVel, px, py)');
-    expect(scriptContent).toContain('if (comboTimer > 0) {');
+    expect(scriptContent).toContain('registerImpactCombo(relVel, px, py, comboBudget > 0)');
+    expect(scriptContent).toContain('if (wallTick && comboTimer > 0) {');
     expect(scriptContent).toContain('comboTimer--');
     expect(scriptContent).toContain('if (comboTimer <= 0) comboCount = 0');
     expect(scriptContent).toContain('comboFlash = Math.max(0, comboFlash - dt * 3)');
@@ -5066,7 +5067,6 @@ describe('Eraser Tool', () => {
     expect(scriptContent).toContain('conveyors = conveyors.filter');
     expect(scriptContent).toContain('magnets = magnets.filter');
     expect(scriptContent).toContain('chainLinks = chainLinks.filter');
-    expect(scriptContent).toContain('bodyTrails.delete(b.id)');
   });
 
   it('should route eraser taps before bomb click handling', () => {
@@ -5078,7 +5078,7 @@ describe('Eraser Tool', () => {
   });
 
   it('should give eraser visual, audio, and haptic feedback', () => {
-    expect(scriptContent).toContain('particles.push({');
+    expect(scriptContent).toContain('particles.emit(');
     expect(scriptContent).toContain('haptic([8])');
     expect(scriptContent).toContain("playSound(650, 0.1, 'sine', 0.08)");
     expect(scriptContent).toContain("playSound(280, 0.08, 'triangle', 0.05)");
@@ -5150,7 +5150,7 @@ describe('Portal System', () => {
 
 describe('Visual Effects', () => {
   it('should track particles', () => {
-    expect(scriptContent).toContain('let particles = []');
+    expect(scriptContent).toContain('const particles = new ChaosParticles.ParticlePool()');
   });
 
   it('should track explosions', () => {
@@ -5158,7 +5158,7 @@ describe('Visual Effects', () => {
   });
 
   it('should track trails', () => {
-    expect(scriptContent).toContain('let trails = []');
+    expect(scriptContent).toContain('const trails = new ChaosParticles.ParticlePool()');
   });
 
   it('should track tap ripples', () => {
@@ -5188,7 +5188,7 @@ describe('Visual Effects', () => {
     expect(scriptContent).toContain('if (destructionLevel > lastDestructionLevel)');
     expect(scriptContent).toContain('celebrateDestructionLevel(destructionLevel)');
     expect(scriptContent).toContain("text: 'LEVEL UP: ' + DESTRUCTION_LEVEL_NAMES[level]");
-    expect(scriptContent).toContain('isConfetti: true');
+    expect(scriptContent).toContain('ChaosParticles.CONFETTI');
     expect(scriptContent).toContain('setTimeout(() => playSound(baseFreq * 1.25');
     expect(scriptContent).toContain('lastDestructionLevel = 0');
     expect(scriptContent).toContain('destructionLevelBanner = null');
@@ -5235,7 +5235,7 @@ describe('Visual Effects', () => {
     expect(scriptContent).toContain('r.clearScale || 1');
     expect(scriptContent).toContain('spawnScale * clearScale * resizeScale * squashScaleX');
     expect(scriptContent).toContain('spawnScale * clearScale * resizeScale * squashScaleY');
-    expect(scriptContent).toContain('updateClearVortex(timestamp)');
+    expect(scriptContent).toContain('updateClearVortex(timestamp, stepScale)');
     expect(scriptContent).toContain('drawClearVortex(timestamp)');
   });
 
@@ -5328,18 +5328,16 @@ describe('CSS Styles', () => {
 // MATTER.JS INTEGRATION
 // ============================================
 
-describe('Matter.js Integration', () => {
-  it('loads the same pinned physics engine for both the sandbox and the puzzle bench', () => {
-    const src = document.querySelector('script[src*="matter-"]').getAttribute('src');
+describe('Physics runtime integration', () => {
+  it('loads the offline Rapier entry for the sandbox and the pinned engine for authored puzzle replays', () => {
+    expect(document.querySelector('script[src*="matter-"]')).toBeNull();
+    expect(html).toContain("from './vendor/rapier-0.19.3.js'");
+    const legacy = 'vendor/matter-0.20.0.min.js';
     const bench = fs.readFileSync(path.resolve('one-part-missing/index.html'), 'utf8');
-    expect(bench).toContain(`src="../${src}"`);
-    expect(fs.readFileSync(path.resolve(src)).equals(
+    expect(bench).toContain(`src="../${legacy}"`);
+    expect(fs.readFileSync(path.resolve(legacy)).equals(
       fs.readFileSync(require.resolve('matter-js/build/matter.min.js'))
     )).toBe(true);
-  });
-
-  it('should destructure Matter components', () => {
-    expect(scriptContent).toContain('const { Engine, World, Bodies, Body, Composite, Events, Mouse, Vector, Constraint } = Matter');
   });
 });
 
@@ -5443,7 +5441,6 @@ describe('Zero-size canvas drawImage guards', () => {
   function createRenderHarness(size = { width: 1024, height: 600 }) {
     const codec = fs.readFileSync(path.join(process.cwd(), 'save-codec.js'), 'utf8');
     const examples = fs.readFileSync(path.join(process.cwd(), 'examples/chaos-examples.js'), 'utf8');
-    const matter = fs.readFileSync(require.resolve('matter-js'), 'utf8');
     const dom = new JSDOM(html, { url: 'http://localhost', runScripts: 'outside-only' });
     const { window } = dom;
     const drawImageCalls = [];
@@ -5472,11 +5469,13 @@ describe('Zero-size canvas drawImage guards', () => {
     Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get: () => size.width });
     Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { get: () => size.height });
     window.requestAnimationFrame = () => 1;
-    window.eval(matter);
+    installSandboxPhysics(window);
     window.eval(examples);
     window.eval(codec);
     window.eval(scriptContent + '\nwindow.__runRenderTest = code => eval(code);');
-    return { window, drawImageCalls, run: code => window.__runRenderTest(code) };
+    const run = code => window.__runRenderTest(code);
+    releaseSandboxOnClose(window, run);
+    return { window, drawImageCalls, run };
   }
 
   it('skips drawImage in drawCollisionHeatmap and chromatic aberration when canvas or heatCanvas is 0x0', () => {

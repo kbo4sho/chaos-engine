@@ -61,6 +61,7 @@ export function installShutters(M, engine, world, launcher, feedback) {
   });
   M.Events.on(engine, 'afterUpdate', (event) => {
     collect();
+    if (!marks.length) return;
     const reported = [];
     for (const marker of marks) {
       const r = marker.render,

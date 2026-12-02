@@ -1,3 +1,4 @@
+import { configureWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import M from 'matter-js';
@@ -8,6 +9,7 @@ import { rigs, doubleRun } from '../../one-part-missing/discovery/double-rigs.js
 export async function verifyExperimentExchange(home, { url, record, shot, outDir }) {
   const open = new Promise((resolve) => home.once('popup', resolve));
   await home.goto(url);
+  await configureWorkshopFlags(home, 'course-discovery', 'double-exposures', 'shutter-sheets');
   await home.click('#puzzle-launcher');
   const desk = await open;
   await desk.waitForSelector('#map-link');
@@ -227,6 +229,16 @@ export async function verifyExperimentExchange(home, { url, record, shot, outDir
     rest.map((m) => m.result),
   );
   await shot(generic, 'saved-physical-exposures.png');
+  const restoredDesk = await popup(generic, '#puzzle-launcher');
+  await restoredDesk.waitForSelector('#double-controls [aria-pressed=true]');
+  record(
+    'native-slot-opens-restored-experiment',
+    JSON.stringify(await restoredDesk.$$eval('#double-controls [aria-pressed=true]', (buttons) =>
+      buttons.map((button) => Number(button.dataset.position)),
+    )) === JSON.stringify([2, 0]),
+    restoredDesk.url(),
+  );
+  await restoredDesk.close();
   await generic.close();
   await s.close();
   // A native sandbox bumper changes the previously successful canopy delivery.

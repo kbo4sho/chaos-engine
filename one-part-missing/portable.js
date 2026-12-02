@@ -144,7 +144,8 @@ export async function portableFile(machine, replay = null, challenge = null) {
   const physics = doc.querySelector('script[src*="matter-"]');
   physics.removeAttribute('src');
   physics.textContent = engine + '\n/*\n' + license + '\n*/';
-  const entry = doc.querySelector('script[type=module]');
+  const entry = doc.querySelector('script[type=module][src]');
+  for (const script of doc.querySelectorAll('script[type=module]:not([src])')) script.remove();
   const imports = {};
   modules.forEach((name, i) => {
     // Data modules have no directory for relative imports. Give our own

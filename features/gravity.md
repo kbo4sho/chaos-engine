@@ -24,7 +24,7 @@ Preconditions:
 - **Earth.** Click `.planet-btn[data-name="Earth"]`. `#planet-name` returns to `EARTH`.
 - **Proof.** Screenshot the top bar with the planet name visible. If objects are present, a second frame should show the new fall rate — do not treat the label alone as motion proof when bodies exist.
 
-There is no dedicated `drive gravity` helper yet. Use the same Chrome recipe and these handles.
+Run `./scripts/verify-chaos-engine drive gravity`. The journey checks all presets and compares a ball’s fall over the same simulation time on Moon and Earth.
 
 ## Gotchas
 

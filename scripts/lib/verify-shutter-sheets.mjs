@@ -11,6 +11,7 @@ import {
   suggestShutters,
 } from '../../one-part-missing/discovery/shutter-sheet.js';
 import { doublePrefix } from '../../one-part-missing/discovery/double-records.js';
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 
 export async function verifyShutterSheets(home, { url, record, shot, outDir }) {
   await home.goto(url);
@@ -19,13 +20,16 @@ export async function verifyShutterSheets(home, { url, record, shot, outDir }) {
   const p = await opened;
   await p.bringToFront();
   await p.waitForSelector('#map-link');
+  await enableWorkshopFlags(p, 'course-discovery');
   await p.click('#map-link');
   await p.waitForSelector('#parts [data-part]');
   await p.evaluate(() => document.fonts.ready);
   await Promise.all([p.waitForNavigation({waitUntil:'domcontentloaded'}),p.click('#discovery-entry')]);
+  await enableWorkshopFlags(p, 'double-exposures', 'shutter-sheets');
   await p.waitForSelector('#double-entry',{visible:true});
   await p.evaluate(() => document.fonts.ready);
   await Promise.all([p.waitForNavigation({waitUntil:'domcontentloaded'}),p.click('#double-entry')]);
+  await enableWorkshopFlags(p, 'double-exposures', 'shutter-sheets');
   await p.waitForSelector('#double-title');
   const browser = p.browser(),
     guestCtx = await browser.createBrowserContext(),

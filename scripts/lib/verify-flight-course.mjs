@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -19,6 +20,7 @@ export async function verifyFlight(home, { url, record, shot, outDir }) {
   const p = await popup(home, () => home.click('#puzzle-launcher'));
   await p.setViewport({ width: 390, height: 664, isMobile: true, hasTouch: true });
   await p.bringToFront();
+  await enableWorkshopFlags(p, 'course-flight');
   const read = (page, id) => page.$eval('#' + id, (e) => e.textContent);
   const phase = (page, s) =>
     page.waitForFunction((x) => document.querySelector('#pilot').dataset.state === x, {}, s);
