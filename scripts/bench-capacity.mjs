@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
-import { cpus } from 'node:os';
+import { arch, cpus, platform, release } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
@@ -15,9 +15,17 @@ const seed = 20261202;
 const viewport = { width: 1280, height: 800, deviceScaleFactor: 1 };
 const bodyCounts = [80, 500, 1000, 2000, 4000];
 const particleCounts = [0, 10000, 50000];
+const workload = {
+  seed, viewport, tools: ['ball', 'block'], gravity: 'Earth',
+  grid: { normalSpacing: 64, denseSpacing: 14, denseScale: 0.2, minimumScalePadding: 0.95,
+    maximumSpawnWidth: 70, normalSizeBodyCount: 80 },
+  launch: { modulus: 19, offset: 9, stride: 7, vxScale: 0.25, vyBase: 1, vyStride: 0.5, vyCycle: 5 },
+  particleSource: 'sandbox explosion emitter', blastIntervalMs: 240,
+  warmupMs: 250, warmupFrames: 4, measurementMs: 800, measurementFrames: 8
+};
 
 export function parseArgs(args) {
-  const options = { build: 'head', runs: 3, timeout: 20000, bodies: bodyCounts, particles: particleCounts };
+  const options = { build: 'head', runs: 3, timeout: 20000, bodies: bodyCounts, particles: particleCounts, summary: null };
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i].slice(2);
     const value = args[i + 1];
@@ -26,6 +34,9 @@ export function parseArgs(args) {
     if (key === 'build') {
       if (value !== 'main' && value !== 'head') throw new Error('--build must be main or head');
       options.build = value;
+    } else if (key === 'summary') {
+      if (!value.trim() || value.startsWith('--')) throw new Error('--summary must be a file path');
+      options.summary = value;
     } else if (key === 'bodies' || key === 'particles') {
       const allowed = key === 'bodies' ? bodyCounts : particleCounts;
       const values = value.split(',').map(item => /^\d+$/.test(item) ? Number(item) : NaN);
@@ -73,12 +84,15 @@ function instrument(html) {
 }
 
 function installBench({ loop, spawnToolAt, randomExplosion, canvas, Body, Composite, Engine, world, particleCount, steps, ready }) {
-  let physics = 0, renderStart = 0, render = 0;
+  let physics = 0, physicsSteps = 0, renderStart = 0, render = 0;
   const update = Engine.update;
   Engine.update = function (engine, elapsed) {
     const start = performance.now();
+    const before = steps();
     try {
-      return update(engine, elapsed);
+      const result = update(engine, elapsed);
+      physicsSteps += before === null ? 1 : steps() - before;
+      return result;
     } finally {
       physics += performance.now() - start;
     }
@@ -87,86 +101,76 @@ function installBench({ loop, spawnToolAt, randomExplosion, canvas, Body, Compos
     ready,
     startRender() { renderStart = performance.now(); },
     endRender() { render = performance.now() - renderStart; },
-    run({ bodies, particles, seed }) {
-      const spacing = bodies === 80 ? 64 : 14;
+    run({ bodies, particles, workload }) {
+      const { grid, launch, seed, tools, blastIntervalMs, warmupMs, warmupFrames,
+        measurementMs, measurementFrames } = workload;
+      const spacing = bodies === grid.normalSizeBodyCount ? grid.normalSpacing : grid.denseSpacing;
       const columns = Math.floor((canvas.width - spacing) / spacing);
       const lastRow = Math.ceil(bodies / columns) - 1;
       const rowSpacing = Math.min(spacing, (canvas.height - 2 * spacing) / Math.max(1, lastRow));
-      const scale = rowSpacing === spacing ? 0.20 : rowSpacing * 0.95 / 70;
+      const bodyScale = bodies === grid.normalSizeBodyCount ? 1 : rowSpacing === spacing ? grid.denseScale
+        : rowSpacing * grid.minimumScalePadding / grid.maximumSpawnWidth;
       for (let i = 0; i < bodies; i++) {
-        const body = spawnToolAt(i % 2 ? 'block' : 'ball',
+        const body = spawnToolAt(tools[i % tools.length],
           spacing + (i % columns) * spacing, spacing + Math.floor(i / columns) * rowSpacing,
-          ((i * 7 + seed) % 19 - 9) * 0.25, 1 + i % 5 * 0.5);
-        // Retain the requested population while leaving block collision behavior intact.
-        if (i % 2) body.isFragment = true;
-        // Use the same scaling primitive as the Resize tool. The large scenes
-        // fit the same arena without beginning as a single interpenetrating pile.
-        if (bodies !== 80) {
-          Body.scale(body, scale, scale);
-          body.resizeScale = scale;
+          ((i * launch.stride + seed) % launch.modulus - launch.offset) * launch.vxScale,
+          launch.vyBase + i % launch.vyCycle * launch.vyStride);
+        if (bodyScale !== 1) {
+          Body.scale(body, bodyScale, bodyScale);
+          body.resizeScale = bodyScale;
         }
       }
-      const spawned = Composite.allBodies(world).filter(body => !body.isStatic).length;
-      window.__chaosBenchProgress('warmup', spawned, particleCount(), 0);
+
+      const countLiveBodies = () => {
+        let count = 0;
+        for (const body of Composite.allBodies(world)) if (!body.isStatic) count++;
+        return count;
+      };
+      const spawned = countLiveBodies();
+      window.__chaosBenchProgress('warmup', spawned, particleCount(), 0, bodyScale);
       const samples = [];
-      const warmup = 8;
-      const frames = 30;
-      let frame = 0, lastTimestamp, firstTimestamp, initialSteps;
-      let minLiveParticles = Infinity, maxLiveParticles = 0;
+      let frame = 0, startedAt, recordingFrom, previousEnd, nextBlast = 0;
+      let maxLiveParticles = 0, totalSteps = 0, blasts = 0;
       return new Promise((resolve, reject) => {
         window.__chaosBenchFrame = (timestamp, nextLoop) => {
           try {
             if (nextLoop !== loop) throw new Error('The scheduled callback is not the sandbox loop');
-            if (frame === warmup) {
-              firstTimestamp = lastTimestamp;
-              initialSteps = steps();
-            }
             const start = performance.now();
-            // Real chaos impulses remain active in each scenario. Refill using
-            // the same particle generator without adding extra impulses per load.
-            if (frame > 0 && timestamp % 240 < timestamp - lastTimestamp) randomExplosion();
-            const refillStart = performance.now();
+            startedAt ??= start;
+            if (recordingFrom === undefined && frame >= warmupFrames && start - startedAt >= warmupMs)
+              recordingFrom = previousEnd;
+            const age = start - startedAt;
+            if (age >= nextBlast) {
+              randomExplosion();
+              blasts++;
+              nextBlast = (Math.floor(age / blastIntervalMs) + 1) * blastIntervalMs;
+            }
             if (particles > particleCount()) randomExplosion(particles - particleCount());
-            const refillMs = performance.now() - refillStart;
-            minLiveParticles = Math.min(minLiveParticles, particleCount());
-            maxLiveParticles = Math.max(maxLiveParticles, particleCount());
             physics = 0;
+            physicsSteps = 0;
             render = 0;
-            const stepsBefore = steps();
             nextLoop(timestamp);
-            if (frame >= warmup) {
-              const frameMs = performance.now() - start;
+            const end = performance.now();
+            if (recordingFrom !== undefined) {
+              const liveBodies = countLiveBodies();
+              const liveParticles = particleCount();
+              maxLiveParticles = Math.max(maxLiveParticles, liveParticles);
+              totalSteps += physicsSteps;
               samples.push({
-                intervalMs: timestamp - lastTimestamp, frameMs, physicsMs: physics, renderMs: render,
-                drawCalls: window.__chaosRenderStats?.drawCalls ?? null,
-                physicsSteps: stepsBefore === null ? 1 : steps() - stepsBefore,
-                nonRenderJSMS: Math.max(0, frameMs - physics - render - refillMs)
+                intervalMs: end - previousEnd, frameMs: end - start, physicsMs: physics, renderMs: render,
+                drawCalls: window.__chaosRenderStats?.drawCalls ?? null, physicsSteps, liveBodies, liveParticles
               });
-              if (samples.length === 1 || samples.length % 8 === 0) {
-                window.__chaosBenchProgress('measurement', spawned, particleCount(), samples.length);
-              }
+              if (samples.length === 1 || samples.length % 8 === 0)
+                window.__chaosBenchProgress('measurement', liveBodies, liveParticles, samples.length, bodyScale);
             }
             frame++;
-            lastTimestamp = timestamp;
-            if (samples.length < frames) return;
+            previousEnd = end;
+            if (samples.length < measurementFrames || end - recordingFrom < measurementMs) return;
             window.__chaosBenchFrame = null;
-            let simulated = 0, awake = 0, outsideArena = 0, motion = 0;
-            for (const body of Composite.allBodies(world)) {
-              if (body.isStatic) continue;
-              simulated++;
-              if (!body.isSleeping) awake++;
-              const { x, y } = body.position;
-              if (x < -40 || y < -40 || x > canvas.width + 40 || y > canvas.height + 40) outsideArena++;
-              motion += Math.hypot(body.velocity.x, body.velocity.y);
-            }
-            const totalSteps = steps();
             resolve({
               renderer: window.__chaosRenderStats?.renderer ?? 'canvas',
-              samples, elapsedMs: timestamp - firstTimestamp, simulated, awake, outsideArena, motion,
-              physicsSteps: totalSteps === null ? frames : totalSteps - initialSteps,
-              minLiveParticles, maxLiveParticles, endParticles: particleCount(),
-              arena: [canvas.width, canvas.height],
-              bodyScale: bodies === 80 ? 1 : scale
+              samples, elapsedMs: end - recordingFrom, spawned, blasts, physicsSteps: totalSteps,
+              maxLiveParticles, arena: [canvas.width, canvas.height], bodyScale
             });
           } catch (error) { reject(error); }
         };
@@ -192,8 +196,8 @@ async function measure(browser, html, scenario, options) {
           if (message.type() === 'warn') warnings.push(message.text());
         });
         await page.setViewport(viewport);
-        await page.exposeFunction('__chaosBenchProgress', (phase, bodies, particles, measuredFrames) => {
-          progress = { phase, bodies, particles, measuredFrames };
+        await page.exposeFunction('__chaosBenchProgress', (phase, bodies, particles, measuredFrames, bodyScale) => {
+          progress = { phase, bodies, particles, measuredFrames, bodyScale };
         });
         await page.setRequestInterception(true);
         page.on('request', request => {
@@ -229,7 +233,7 @@ async function measure(browser, html, scenario, options) {
         await page.waitForFunction(() => window.__chaosBench?.ready(), { timeout: options.timeout });
         // Activate audio with a real gesture outside the playfield.
         await page.click('#obj-count');
-        const result = await page.evaluate(config => window.__chaosBench.run(config), { ...scenario, seed });
+        const result = await page.evaluate(config => window.__chaosBench.run(config), { ...scenario, workload });
         return { ...result, errors, warnings };
       })(),
       new Promise(resolve => {
@@ -252,34 +256,32 @@ function quantile(values, q) {
   return sorted[low] + (index - low) * (sorted[Math.ceil(index)] - sorted[low]);
 }
 
-function summarize(samples, scenario) {
-  const complete = samples.filter(sample => sample.samples);
-  const medianOf = getValue => quantile(complete.map(getValue).filter(Number.isFinite), 0.5);
+export function summarize(runs, scenario) {
+  const valid = runs.filter(run => run.samples && run.physicsSteps > 0 && run.spawned === scenario.bodies &&
+    !run.errors.length && !run.error);
+  const medianOf = getValue => quantile(valid.map(getValue).filter(Number.isFinite), 0.5);
+  const frameQuantile = (key, q) => medianOf(run => quantile(run.samples.map(frame => frame[key])
+    .filter(Number.isFinite), q));
+  const round = value => value === null ? null : Number(value.toFixed(2));
   return {
     ...scenario,
-    complete: complete.length,
-    timeouts: samples.filter(sample => sample.timeout).length,
-    errors: samples.flatMap(sample => [...sample.errors, ...(sample.error ? [sample.error] : [])]),
-    simulated: medianOf(sample => sample.simulated),
-    awake: medianOf(sample => sample.awake),
-    outsideArena: medianOf(sample => sample.outsideArena),
-    maxLiveParticles: medianOf(sample => sample.maxLiveParticles),
-    effectiveFPS: medianOf(sample => 1000 * sample.samples.length / sample.elapsedMs),
-    physicsStepsPerSecond: medianOf(sample => 1000 * sample.physicsSteps / sample.elapsedMs),
-    frameMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.frameMs), 0.5)),
-    frameP95MS: medianOf(sample => quantile(sample.samples.map(frame => frame.frameMs), 0.95)),
-    intervalMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.intervalMs), 0.5)),
-    intervalP95MS: medianOf(sample => quantile(sample.samples.map(frame => frame.intervalMs), 0.95)),
-    physicsMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.physicsMs), 0.5)),
-    physicsStepMedianMS: medianOf(sample => quantile(sample.samples.filter(frame => frame.physicsSteps > 0)
-      .map(frame => frame.physicsMs / frame.physicsSteps), 0.5)),
-    physicsMSPerStep: medianOf(sample => sample.physicsSteps > 0
-      ? sample.samples.reduce((sum, frame) => sum + frame.physicsMs, 0) / sample.physicsSteps : NaN),
-    drawCallsMedian: medianOf(sample => quantile(sample.samples.map(frame => frame.drawCalls).filter(Number.isFinite), 0.5)),
-    drawCallsMax: complete.length && complete[0].samples[0].drawCalls !== null
-      ? Math.max(...complete.flatMap(sample => sample.samples.map(frame => frame.drawCalls))) : null,
-    renderMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.renderMs), 0.5)),
-    nonRenderJSMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.nonRenderJSMS), 0.5))
+    bodyScale: runs.map(run => run.bodyScale ?? run.progress?.bodyScale).find(Number.isFinite) ?? null,
+    valid: valid.length === runs.length,
+    validRuns: valid.length,
+    timeouts: runs.filter(run => run.timeout).length,
+    zeroStepRuns: runs.filter(run => run.samples && run.physicsSteps === 0).length,
+    errorRuns: runs.filter(run => run.error || run.errors.length).length,
+    spawnMismatchRuns: runs.filter(run => run.samples && run.spawned !== scenario.bodies).length,
+    fps: round(medianOf(run => 1000 * run.samples.length / run.elapsedMs)),
+    stepsPerSecond: round(medianOf(run => 1000 * run.physicsSteps / run.elapsedMs)),
+    frameMedianMs: round(frameQuantile('frameMs', 0.5)),
+    frameP95Ms: round(frameQuantile('frameMs', 0.95)),
+    physicsStepMs: round(medianOf(run => quantile(run.samples.filter(frame => frame.physicsSteps > 0)
+      .map(frame => frame.physicsMs / frame.physicsSteps), 0.5))),
+    renderMs: round(frameQuantile('renderMs', 0.5)),
+    drawCalls: frameQuantile('drawCalls', 0.5),
+    liveBodies: frameQuantile('liveBodies', 0.5),
+    maxLiveParticles: valid.length ? Math.max(...valid.map(run => run.maxLiveParticles)) : null
   };
 }
 
@@ -309,40 +311,43 @@ async function serve(directory) {
 async function main(options) {
   const chrome = process.env.CHAOS_CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   if (!existsSync(chrome)) throw new Error('Chrome was not found. Set CHAOS_CHROME to the executable.');
-  const revision = execFileSync('git', ['rev-parse', options.build === 'main' ? 'origin/main' : 'HEAD'], { cwd: root }).toString().trim();
-  let temporaryDirectory, server;
-  const output = path.join(root, 'bench', 'results');
-  await mkdir(output, { recursive: true });
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const sha = git('rev-parse', options.build === 'main' ? 'origin/main' : 'HEAD');
+  const dirty = options.build === 'head' &&
+    Boolean(git('status', '--porcelain', '--untracked-files=all', '--', '.', ':(exclude)bench/results'));
+  const revision = sha + (dirty ? '-dirty' : '');
+  const cache = path.join(root, 'node_modules', '.cache');
+  const rawDir = path.join(root, 'bench', 'raw');
+  await Promise.all([mkdir(cache, { recursive: true }), mkdir(rawDir, { recursive: true })]);
+  const temporary = await mkdtemp(path.join(cache, 'chaos-bench-'));
+  let server;
   try {
+    let directory = path.resolve(root);
     if (options.build === 'main') {
-      const temporaryRoot = path.join(root, 'node_modules', '.cache');
-      await mkdir(temporaryRoot, { recursive: true });
-      temporaryDirectory = await mkdtemp(path.join(temporaryRoot, 'chaos-bench-main-'));
-      const archive = path.join(temporaryDirectory, 'snapshot.tar');
-      execFileSync('git', ['archive', '--format=tar', '-o', archive, revision], { cwd: root });
-      execFileSync('tar', ['-xf', archive, '-C', temporaryDirectory]);
+      directory = path.join(temporary, 'main');
+      await mkdir(directory);
+      const archive = path.join(temporary, 'snapshot.tar');
+      execFileSync('git', ['archive', '--format=tar', '-o', archive, sha], { cwd: root });
+      execFileSync('tar', ['-xf', archive, '-C', directory]);
       await rm(archive);
     }
-    const directory = temporaryDirectory ?? path.resolve(root);
     const source = await readFile(path.join(directory, 'index.html'), 'utf8');
     const html = instrument(source);
     server = await serve(directory);
     const report = {
-      ...options, revision, indexSHA256: createHash('sha256').update(source).digest('hex'),
-      measuredAt: new Date().toISOString(), cpu: cpus()[0]?.model, seed, viewport, gpu: {}, scenarios: []
+      build: options.build, revision, indexSHA256: createHash('sha256').update(source).digest('hex'),
+      measuredAt: new Date().toISOString(),
+      environment: { platform: platform(), osRelease: release(), arch: arch(), cpu: cpus()[0]?.model,
+        chrome: null, gpu: {} },
+      workload: { ...workload, runs: options.runs, timeoutMs: options.timeout, bodies: options.bodies,
+        particles: options.particles, pacing: ['uncapped', 'vsync'] },
+      scenarios: []
     };
-    if (options.build === 'head') {
-      const files = ['engine/physics.js', 'engine/particles.js', 'engine/webgl2-renderer.js', 'vendor/rapier-0.19.3.js',
-        'one-part-missing/sandbox.js', 'one-part-missing/sandbox-shutters.js', 'flags.js'];
-      report.runtimeSHA256 = {};
-      for (const file of files) {
-        const content = await readFile(path.join(directory, file));
-        report.runtimeSHA256[file] = createHash('sha256').update(content).digest('hex');
-      }
-    }
+    const raw = [];
     for (const vsync of [false, true]) {
       const browser = await puppeteer.launch({
         executablePath: chrome,
+        userDataDir: path.join(temporary, vsync ? 'vsync' : 'uncapped'),
         headless: true,
         args: [
           '--use-angle=metal', '--enable-gpu', '--autoplay-policy=no-user-gesture-required',
@@ -352,8 +357,8 @@ async function main(options) {
       });
       try {
         const page = await browser.newPage();
-        report.chrome = await browser.version();
-        report.gpu[vsync ? 'vsync' : 'unthrottled'] = await page.evaluate(() => {
+        report.environment.chrome = await browser.version();
+        report.environment.gpu[vsync ? 'vsync' : 'uncapped'] = await page.evaluate(() => {
           const gl = document.createElement('canvas').getContext('webgl2');
           const ext = gl?.getExtension('WEBGL_debug_renderer_info');
           return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl?.getParameter(gl.RENDERER) ?? null;
@@ -366,9 +371,12 @@ async function main(options) {
             for (let run = 1; run <= options.runs; run++) {
               const sample = await measure(browser, html, scenario, options);
               samples.push(sample);
-              console.log(`${vsync ? 'vsync' : 'uncapped'} ${bodies} bodies / ${particles} particles (${run}/${options.runs}) ${sample.timeout ? 'timeout' : sample.error ?? (`${sample.simulated} live, ${sample.samples.length} frames`)}`);
+              const status = sample.timeout ? 'timeout' : sample.error ??
+                `${sample.samples.at(-1).liveBodies} live, ${sample.samples.length} frames, ${sample.physicsSteps} steps`;
+              console.log(`${vsync ? 'vsync' : 'uncapped'} ${bodies} bodies / ${particles} particles (${run}/${options.runs}) ${status}`);
             }
-            report.scenarios.push({ ...summarize(samples, scenario), runs: samples });
+            report.scenarios.push(summarize(samples, scenario));
+            raw.push({ ...scenario, runs: samples });
           }
         }
       } finally {
@@ -376,15 +384,20 @@ async function main(options) {
       }
     }
     const filename = `${options.build}-${report.measuredAt.replaceAll(':', '-')}.json`;
-    const json = JSON.stringify(report, null, 2) + '\n';
-    await writeFile(path.join(output, filename), json);
-    console.table(report.scenarios.map(({ runs, errors, ...row }) => ({ ...row, errors: errors.length })));
-    console.log(`Results: bench/results/${filename}`);
-    if (report.scenarios.some(row => row.errors.length || (row.complete > 0 && row.simulated !== row.bodies)))
-      process.exitCode = 1;
+    await writeFile(path.join(rawDir, filename), JSON.stringify({ ...report, samples: raw }, null, 2) + '\n');
+    if (options.summary) {
+      const summary = path.resolve(root, options.summary);
+      await mkdir(path.dirname(summary), { recursive: true });
+      const header = JSON.stringify({ ...report, scenarios: [] }, null, 2);
+      const rows = report.scenarios.map(row => '    ' + JSON.stringify(row)).join(',\n');
+      await writeFile(summary, header.replace('"scenarios": []', `"scenarios": [\n${rows}\n  ]`) + '\n');
+    }
+    console.log(`Raw results: bench/raw/${filename}`);
+    if (options.summary) console.log(`Summary: ${options.summary}`);
+    if (report.scenarios.some(row => !row.valid)) process.exitCode = 1;
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
-    if (temporaryDirectory) await rm(temporaryDirectory, { recursive: true, force: true });
+    await rm(temporary, { recursive: true, force: true });
   }
 }
 

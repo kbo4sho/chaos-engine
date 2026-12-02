@@ -1,5 +1,4 @@
 import { setupOfflineWorkshop } from './offline-workshop.js';
-import { keepOfflineWorkshop } from '../flags.js';
 import { setupDiagram } from './diagram-desk.js';
 import { readTraining, trainingFileRoute, pairTrainingPrefix } from './pair-training.js';
 import { setupPairTraining } from './pair-training-desk.js';
@@ -638,7 +637,7 @@ function controls() {
     hash.set('part'+suffix,fit.part);hash.set('socket'+suffix,String(fit.socket));
     if(fit.flipped)hash.set('flip'+suffix,'1');
   });
-  $('open-sandbox').href = keepOfflineWorkshop('../#' + hash);
+  $('open-sandbox').href = '../#' + hash;
 }
 function resetRun(keepGhost = false) {
   repairLight.clear();

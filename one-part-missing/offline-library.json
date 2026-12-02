@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "version": "289b177ddcc49277",
-  "benchVersion": "7eb88e93b602",
-  "bytes": 4437015,
+  "version": "c3baa961984d5283",
+  "benchVersion": "9a4557e4cb48",
+  "bytes": 4435868,
   "assets": [
     {
       "path": "engine/particles.js",
@@ -11,13 +11,13 @@
     },
     {
       "path": "engine/physics.js",
-      "size": 54994,
-      "hash": "451d5535c65fd627f2dcf27c2e05128f7f4d26e8cb82c6d5ee761fbf781a9f33"
+      "size": 56145,
+      "hash": "c7bff19903c3e40660df77e8e2f4d4cc823587e195a7f7dcefbee5107e9913fd"
     },
     {
       "path": "engine/webgl2-renderer.js",
-      "size": 19388,
-      "hash": "0f0bda95a4fa4fb3fa27279eae00e1015cfb3fe91a50dda14293b5786fee72a6"
+      "size": 19351,
+      "hash": "aa0aae4df2a764766e6c30face9035d83e30165980e55f4769ac7d1af933c5e6"
     },
     {
       "path": "examples/chaos-examples.js",
@@ -26,13 +26,13 @@
     },
     {
       "path": "flags.js",
-      "size": 7457,
-      "hash": "735ab28c915616fef70293deda208913a3aa30b957f015c3e43281623ebbb2d5"
+      "size": 6758,
+      "hash": "5f0e07e81a009870b4fb959a0c194262b813d33eb50e6b96db960a4ede781957"
     },
     {
       "path": "index.html",
-      "size": 831378,
-      "hash": "33b2922c65f67a96e56b2f3f0b095ea2ac3052edd411744cddcb2ea083b8e603"
+      "size": 832118,
+      "hash": "a9c3cd56da8cc0b637c4bf2e9f01bbac8a29d3d2f5faf3f2a1db1ad0f14550d3"
     },
     {
       "path": "one-part-missing.html",
@@ -76,8 +76,8 @@
     },
     {
       "path": "one-part-missing/bench-release.js",
-      "size": 538379,
-      "hash": "7eb88e93b6023fbf89f3c37d0fb77e916b2db4371f427a4da17db533412de0de"
+      "size": 536821,
+      "hash": "9a4557e4cb484306d54f83ce49092a4a2f631adb16edcfc46bc1db25ab6e284e"
     },
     {
       "path": "one-part-missing/bench.css",
@@ -211,8 +211,8 @@
     },
     {
       "path": "one-part-missing/discovery/double-desk.js",
-      "size": 14866,
-      "hash": "a624b046f5c8d3b9228d1293a9d0bfb35370a0268cd5ee97e728f89c53424491"
+      "size": 14801,
+      "hash": "2e3432b9dded0320cc4399f3995b1067ca99f47bfd2c32a7e25c26d0c5d8e530"
     },
     {
       "path": "one-part-missing/discovery/double-drawing.js",
@@ -266,8 +266,8 @@
     },
     {
       "path": "one-part-missing/discovery/setup-address.js",
-      "size": 949,
-      "hash": "56221255d3a7fea577aa5becc170f3792358dd5f646ff3c0a461fb67144345b9"
+      "size": 804,
+      "hash": "76c3b9315570c695154e860e159cecdac19018aebeaf98f5dc52eee4c887b73f"
     },
     {
       "path": "one-part-missing/discovery/sheet-maker.js",
@@ -407,7 +407,7 @@
     {
       "path": "one-part-missing/index.html",
       "size": 40363,
-      "hash": "f2168206ee633dbe1c46ba86e3722e02e5f2830cca122f39ccd5cecd33089b32"
+      "hash": "0a9df1944c6d2fec15b85bda6b6f2b584ed3c84493459edd2cefb7ce8f92498a"
     },
     {
       "path": "one-part-missing/learning.js",
@@ -516,13 +516,13 @@
     },
     {
       "path": "one-part-missing/play.js",
-      "size": 59636,
-      "hash": "43232c491925c052ffb7cef440c4e197268c69bf82aa7d5dd91a7f8fb03e9573"
+      "size": 59564,
+      "hash": "6d47af12d55609bb543a097fe20093e3405afbbd28dee2746e0668cad97138b0"
     },
     {
       "path": "one-part-missing/portable.js",
-      "size": 5630,
-      "hash": "b82ae55ec300ea222d37c005d5d042bf725a1f76b012a5423fce440f7eaef752"
+      "size": 5447,
+      "hash": "2d52b9a8ffe57f15b2307de24d3cd63267b915e3385c43dd78ffe5dfce7b1574"
     },
     {
       "path": "one-part-missing/practice-targets.js",
@@ -656,13 +656,13 @@
     },
     {
       "path": "one-part-missing/sandbox-shutters.js",
-      "size": 2912,
-      "hash": "7f77b144c4f2d2e1eb385e05cbc6d917705d26b1f3aeb85890e43572c3e3708d"
+      "size": 2850,
+      "hash": "163ecbc4786545a50a12d1dc4afb98d00e3c51cd573efcc1c1d24344fe854be0"
     },
     {
       "path": "one-part-missing/sandbox.js",
-      "size": 6998,
-      "hash": "a630ae1306b61ee574fbf4dfb9fb0f5a0c32ed7ce9c7d2db4c3af6e3f1975730"
+      "size": 6926,
+      "hash": "79baa92d90a593f3e5f682cf5faefa292345d4c4476c5e31671617d95ed7105d"
     },
     {
       "path": "one-part-missing/sort-art.js",
@@ -696,8 +696,8 @@
     },
     {
       "path": "one-part-missing/station-file.js",
-      "size": 3149,
-      "hash": "8d7f45fdf6a0d4b1d0234f67dcd5267852a2f5075a54cb0c3a2eb5dc9df2b1b0"
+      "size": 3004,
+      "hash": "db74caad16eae671b3ebf6bc35754559735e2ba9e9f660f77dedda1792614ec6"
     },
     {
       "path": "one-part-missing/test-bay/desk.css",

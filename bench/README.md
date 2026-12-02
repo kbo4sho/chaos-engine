@@ -1,82 +1,45 @@
 # Chaos Engine capacity benchmark
 
-Run from the repository root on Brick with macOS Chrome.
+Run from the repository root with Node.js and Chrome installed. Set `CHAOS_CHROME` if Chrome is in a custom location. Run the two builds sequentially on the same machine.
 
 ```sh
-export PATH=/opt/homebrew/bin:$PATH PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers
-node scripts/bench-capacity.mjs --build main --runs 3
-node scripts/bench-capacity.mjs --build main --runs 3 --bodies 4000
-node scripts/bench-capacity.mjs --build head --runs 3
+node scripts/bench-capacity.mjs --build main --runs 3 --summary bench/results/before-main.summary.json
+node scripts/bench-capacity.mjs --build head --runs 3 --summary bench/results/after-head.summary.json
+node scripts/bench-table.mjs
 ```
 
-The baseline exports local `origin/main` at `3c143aad51f3c6850f9474de637b0897a9f5db9f`, including its static assets, into a temporary directory inside the checkout. The working-tree run serves the current files. Both bind only to loopback port 8791 and use separate Chrome contexts. Results include the Chrome version, Metal renderer, index hash, errors, timeouts and individual samples. New runs write timestamped results. The retained three-run reports are [main](results/before-main.json), [Phase 1](results/after-phase1.json), [Phase 1b](results/after-phase1b.json) and [Phase 2](results/after-phase2.json).
+The harness serves the local `origin/main` snapshot or the current checkout on loopback. The summary records the actual revision and marks a modified checkout with `-dirty`. Each run uses a fresh Chrome context, a seeded workload, and the same 1280 × 800 viewport. Timestamped frame samples and failure details go to the ignored `bench/raw/` directory.
 
-Each scene uses the sandbox ball and block spawn functions, actual walls, Earth gravity and recurring EXPLODE impulses. Benchmark blocks use the existing fragment flag to hold the body count steady. Bodies in scenes of 500 and above use the resize primitive at 20% scale. The 4,000-body grid uses narrower rows and bodies to fit within the same walls. The standalone 4,000-body baseline supersedes those six rows from the original run, whose bottom rows crossed the floor. The harness replenishes the requested load through the explosion particle emitter and applies the same independent explosion schedule in each scene. A zero-particle workload can still emit particles from spawning, collisions and recurring explosions.
+Each scene spawns equal numbers of ordinary balls and blocks. Dense grids use the sandbox's resize primitive, with the scale reported per scenario. Real EXPLODE impulses run every 240 ms when frames are available. Blocks can fracture, so the live-body column reports the measured population. The sandbox's explosion emitter replenishes the requested particle target. Even a zero target can have effects from spawning, impacts, and explosions.
 
-Each sample uses eight warmup frames and 30 measured animation frames, with a 20-second wall-time limit. Frame timing includes particle replenishment, simulation and drawing commands. rAF intervals and effective FPS also include rendering and presentation delays. Render timing measures CPU time from the start of world drawing through the end of overlay drawing. GPU execution is asynchronous. The harness does not force a readback. `physicsMSPerStep` takes the median of each run’s total `Engine.update` time divided by its step count. Phase 1b also records `physicsStepMedianMS`, the median of each run’s stepped-frame medians, and `nonRenderJSMedianMS`, which includes gameplay hooks outside `Engine.update` and particle updates and excludes drawing and benchmark-only particle replenishment.
+Both pacing modes warm up for at least 250 ms and four frames, then measure for at least 800 ms and eight frames. Runs with zero physics steps, timeouts, browser errors, or incomplete initial spawns are invalid. The summary reports medians across valid runs, taking each run's frame median and p95 separately. The table requires all three runs to be valid. CPU frame time includes benchmark particle replenishment. Render time measures CPU drawing and submission. World draws count only WebGL world batches. Canvas has no comparable count.
 
-Main takes one physics step per render. Phase 1 can catch up with multiple fixed ticks after a long frame. Phase 1b caps the live sandbox at one 60 Hz tick per frame and drops overdue ticks. Compare physics step rate alongside FPS, since a Canvas-bound scene advances less simulated time per second and per measured sample in Phase 1b.
+## Vsync results
 
-## Phase 2 results
+Each cell shows **main → head**. A dash indicates an invalid scenario or an uninstrumented metric. See the [main summary](results/before-main.summary.json) and [head summary](results/after-head.summary.json) for workload details, validity, peak live particles, and uncapped results. The head summary is provisional until regenerated on the committed tree.
 
-Three-run medians at the 50,000-particle target with vsync on the M4 Pro. The previous reports used the same seed, viewport and 30-frame measurement window.
+<!-- bench-table:start -->
+| Spawned bodies | Particle target | Vsync FPS | CPU frame med / p95 (ms) | Physics step (ms) | Render (ms) | World draws | Live bodies | Steps/s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 80 | 0 | 42.84 → 59.91 | 4.7 / 24.2 → 3.1 / 4.17 | 1.1 → 1.3 | 3.5 → 0.4 | — → 5 | 127 → 128.5 | 42.84 → 59.91 |
+| 80 | 10,000 | 36.23 → 59.88 | 7.5 / 29.2 → 3.2 / 4 | 0.9 → 1.15 | 6.1 → 0.4 | — → 5 | 122 → 172 | 36.23 → 59.88 |
+| 80 | 50,000 | 13.98 → 59.9 | 32.7 / 86.83 → 3.4 / 4.8 | 0.95 → 1 | 31.65 → 0.35 | — → 5 | 91.5 → 166 | 13.98 → 59.9 |
+| 500 | 0 | 6 → 59.93 | 36 / 91.81 → 2.95 / 5.28 | 7.15 → 1.4 | 26.5 → 0.9 | — → 5 | 721.5 → 745 | 6 → 59.93 |
+| 500 | 10,000 | 6.1 → 59.98 | 57.1 / 360.68 → 2.6 / 4.3 | 8.8 → 1.1 | 45.55 → 0.7 | — → 5 | 790.5 → 543 | 6.1 → 59.98 |
+| 500 | 50,000 | 4.93 → 59.9 | 47.85 / 131.5 → 3.7 / 5.33 | 1.85 → 1.1 | 45.4 → 0.6 | — → 5 | 500 → 588.5 | 4.93 → 59.9 |
+| 1,000 | 0 | 1.07 → 59.72 | 884.5 / 1,453.64 → 3.4 / 5.83 | 23.4 → 2.1 | 841.85 → 0.6 | — → 5 | 2,097.5 → 1,278 | 1.07 → 59.72 |
+| 1,000 | 10,000 | 0.47 → 59.78 | 2,157.8 / 3,721.11 → 5.15 / 6.63 | 44.1 → 3.35 | 2,093.45 → 0.6 | — → 5 | 2,780.5 → 1,890 | 0.47 → 59.78 |
+| 1,000 | 50,000 | 0.58 → 59.94 | 1,585.7 / 2,969.46 → 5.8 / 7.73 | 33.75 → 2.8 | 1,533.45 → 0.6 | — → 5 | 2,705.5 → 1,599 | 0.58 → 59.94 |
+| 2,000 | 0 | — → 58.09 | — → 9.2 / 18.59 | — → 7.3 | — → 0.8 | — → 5 | — → 3,390 | — → 58.09 |
+| 2,000 | 10,000 | — → 59.34 | — → 8.5 / 15.26 | — → 6.65 | — → 0.7 | — → 5 | — → 3,392 | — → 59.34 |
+| 2,000 | 50,000 | — → 59.02 | — → 11.7 / 17.05 | — → 7.75 | — → 0.7 | — → 5 | — → 3,849.5 | — → 59.02 |
+| 4,000 | 0 | — → 40.99 | — → 21.8 / 35.32 | — → 17.9 | — → 1.3 | — → 5 | — → 6,007 | — → 40.99 |
+| 4,000 | 10,000 | — → 43.72 | — → 20.9 / 30.88 | — → 17.1 | — → 1.1 | — → 5 | — → 6,228 | — → 43.72 |
+| 4,000 | 50,000 | — → 43.32 | — → 21.7 / 31.55 | — → 16.7 | — → 1.2 | — → 5 | — → 6,623 | — → 43.32 |
+<!-- bench-table:end -->
 
-| Bodies | Main FPS | Phase 1b FPS | Phase 2 FPS | Phase 1b render ms | Phase 2 render ms | Peak world draws |
-|---:|---:|---:|---:|---:|---:|---:|
-| 80 | 14.64 | 60.00 | 60.00 | 6.25 | 0.40 | 5 |
-| 500 | 5.98 | 58.06 | 60.00 | 11.20 | 0.60 | 5 |
-| 1,000 | timeout | 35.29 | 60.00 | 21.75 | 0.70 | 5 |
-| 2,000 | timeout | 13.24 | 60.00 | 69.75 | 1.00 | 5 |
-| 4,000 | timeout | 5.13 | 60.00 | 158.40 | 1.50 | 5 |
+Head completed all 90 trials. Main completed 54, with all 36 trials at 2,000 or 4,000 seeded bodies timing out. Every completed trial stepped physics. The 50,000-particle target reached 59.02 FPS at 2,000 seeded bodies and 43.32 FPS at 4,000 seeded bodies on head. The baseline shared the machine with some local verification runs.
 
-At 2,000 bodies, median CPU render time fell from 69.75 to 1.00 ms per frame (69.8×). The simulation advanced 60.00 ticks per second at 2,000 bodies and 60.00 at 4,000. Across all 90 samples the largest GPU world submission count was 5 per frame. All 90 samples completed with their requested body populations and zero browser errors or timeouts. The render column measures CPU submission and overlay work. Effective FPS includes presentation.
+Fracturing, collision effects, and simulation steps per wall second differ between solvers. The particle target is a refill threshold. Collision effects can drive peak live particles well above it, and head caps the pool. Main updates once per animation frame, while head uses a fixed simulation tick and drops overdue ticks under load. Compare actual live bodies, peak live particles, and steps per second alongside FPS. The seeded workload represents the same starting scene and scheduled actions, with each build evolving its own world.
 
-## Phase 1 results
-
-Chrome 158 reported the Apple M4 Pro Metal renderer in both pacing modes. Main completed 43 of 90 samples and Phase 1 completed 72. Both reported zero browser errors. Phase 1 completed every sample through 2,000 bodies and reached 65,536 live particles. Each 4,000-body run spawned its full population but reached only one to eight of the 30 measured frames before timing out.
-
-Under vsync, 80 bodies with a 50,000-particle target went from 14.64 to 60.00 FPS. At the same particle target, 500 bodies went from 5.98 to 24.00 FPS. Phase 1 ran 2,000 bodies at 2.58 FPS, with a 92.37 ms mean step time across the median run and 75.50 ms of Canvas drawing per frame.
-
-## Phase 1b physics
-
-Chrome CPU profiles put about 90% of the 2,000-body and 96% of the 4,000-body Phase 1 physics time under Rapier's WASM step. Reducing hard CCD removed the largest spike. With CCD restricted, broad-phase tree updates and contact detection dominated the remaining cost. In JavaScript, per-contact combo audio was the largest effects cost.
-
-Scenes of 500 or more parts use one solver iteration and a single hard CCD substep. Hard CCD handles exceptional launches that travel far relative to the size of a body, while small fast parts can use short speculative contacts. The force-driven speed cap scales with the smallest parts' width in crowds to keep their travel near one body width per tick. The 180 px/tick command clamp and restitution rules are shared with ordinary scenes. Tests of extra contact skin produced more candidate pairs and slower dense steps, so the integration uses Rapier's default skin and native sleep thresholds. Imported machines retain their solver settings.
-
-The sandbox pools collision starts and limits spark, combo, sound, and dust work in crowds. It samples plain ball and fragment contacts while keeping tool, wall, intact block and lesson contacts. Spatial queries narrow local blasts, fans, magnets, conveyor forces and touch targeting. The body list remains cached by topology, and the solver synchronizes body transforms once per step.
-
-### Results at a 50,000-particle target with vsync
-
-| Bodies | Phase 1 mean step (ms) | Phase 1b mean step (ms) | Phase 1b median step (ms) | Phase 1b other JS (ms/frame) | Phase 1b Canvas (ms/frame) | Phase 1b FPS |
-|---:|---:|---:|---:|---:|---:|---:|
-| 500 | 4.43 | 1.05 | 1.00 | 1.70 | 11.20 | 58.06 |
-| 1,000 | 18.96 | 1.79 | 1.70 | 1.75 | 21.75 | 35.29 |
-| 2,000 | 92.37 | 3.38 | 3.00 | 1.90 | 69.75 | 13.24 |
-| 4,000 | 393.04† | 7.09 | 7.15 | 2.70 | 158.40 | 5.13 |
-
-† Phase 1 timed out at 4,000 bodies in the three-run matrix. A separate profiled sample used a 65-second cap and completed all 30 measured frames.
-
-Phase 1b completed all 90 samples with zero timeouts or browser errors. At 2,000 bodies the scenario medians ranged from 3.00 to 3.50 ms, and at 4,000 they ranged from 6.75 to 7.60 ms. Every body was still awake at the end of the dense samples. No body center finished more than 40 px outside the arena. At 4,000 bodies Canvas drawing and presentation still dominate the frame.
-
-## Runtime scope
-
-The sandbox uses the npm `@dimforge/rapier2d-compat` 0.19.3 browser build under `vendor/`. It embeds its WASM bytes and includes its Apache 2.0 license. The vendored build uses the supported initialization argument and includes a transform reader that fills reusable JavaScript storage. Rapier's underlying WASM getters still use temporary vectors internally. The workshop offline edition caches the engine, world renderer, particle pool and Rapier bundle.
-
-One Part Missing uses Matter.js 0.20.0 for its authored puzzles, reference solutions and replays. A machine handed off to the sandbox becomes an editable Rapier scene. The original version 1 sandbox saves retain their body IDs and constraint references at load. The 520-repair campaign passed on its authored solver. Native flight, field, grand relay, qualification, and experiment handoffs still have timing or measurement discrepancies.
-
-The default world renderer uses WebGL2. Open the sandbox with `?renderer=canvas` for the original Canvas path on the same physics engine. Device loss automatically switches to Canvas until the GPU resources are restored. Both modes share the physics world and the input canvas.
-
-The GPU draws a grid and heatmap, trail sprites, a batch of shapes and segments, a batch of impact effects, and the live particle pool. Empty batches skip their submission. Polygon fans use filled triangles and analytic outer edge strokes. Sparks and trails upload the active prefixes of the SoA fields directly. Body and effect staging buffers grow geometrically and retain their storage between frames. The blend mode combines translucent material with additive light. Impact speed controls a 120 ms squash and hit flash. Simultaneous spawn flashes share a brightness budget.
-
-The upper canvas retains authored vehicle, dinosaur and machine art, tool annotations and HUD text. SNAP composites both layers at world backing resolution. `window.__chaosRenderStats` reports the active renderer, current GPU draw calls, submitted instances and live particles. The draw-call count includes the background. The instance count excludes the background triangle. Canvas sprite and HUD calls are outside these counters.
-
-## Render state for WebGL2
-
-`ChaosEngine.getRenderState()` returns a reusable view of `bodies`, `particles`, and `trails`. Read the view after the current update and upload the active prefix of each array.
-
-- `bodies.count` selects the body prefix. Float32 fields `x`, `y`, `halfX`, `halfY`, `sizeX`, and `sizeY` are in pixels. For a circle, `halfX` is the radius. `angle` is in radians. `vx`, `vy`, and `spin` are per 60 Hz tick.
-- `bodies.shape` is an unsigned byte. Codes 1 through 4 represent circle, rectangle, polygon, and compound. Polygon and compound extents describe their local bounds. Detailed geometry and sprite styling still come from the sandbox's body data.
-- `bodies.color` is a packed unsigned 32-bit `0xRRGGBBAA` value. `bodies.flags` uses bits 1 for static, 2 for sleeping, and 4 for sensor.
-- `particles.length` and `trails.length` select the pool prefixes. Both expose typed arrays for `x`, `y`, `vx`, `vy`, `life`, `size`, `spin`, `alpha`, `style`, and packed `color`. `life` is in seconds.
-
-Call the getter each frame to see buffer growth. Body and particle removals can move the last active entry into the vacated slot.
+One Part Missing solves authored repairs and replays on Matter.js. The sandbox opens an editable Rapier scene, and native flight, field, grand relay, qualification, and experiment handoffs have known timing or measurement differences. The capacity matrix measures the main sandbox.

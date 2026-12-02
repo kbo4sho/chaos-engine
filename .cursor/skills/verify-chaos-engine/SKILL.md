@@ -78,7 +78,7 @@ Harness: **puppeteer-core** + system Chrome (`/usr/bin/google-chrome` on Linux, 
 
 Drive a mapped feature only after doctor passes. Also drive `ui-layout` on every change. `example-scenes-mobile` emulates Playwright-style `KnownDevices['iPhone 13']` (`hasTouch: true`) and `KnownDevices['Pixel 5']`, then uses `page.tap` / `touchscreen.tap` only.
 
-Optional puzzle-course probes enable their documented feature flags through the puzzle page URL before using its real course shortcut. The offline-workshop probe uses a local loopback proxy on port 3011 to disconnect the origin and verify the cached Rapier runtime and WebGL2 world renderer.
+Optional puzzle-course probes enable their documented feature flags through the puzzle page URL before using its real course shortcut. The offline-workshop probe opts in using the documented browser preference in an isolated profile. It uses a loopback proxy on port 3011 to disconnect the origin and verify the cached Rapier runtime and WebGL2 world renderer.
 
 Use the real selectors from this repo:
 
@@ -89,7 +89,8 @@ Use the real selectors from this repo:
 | Planet label | `#planet-name` |
 | Gravity | `#gravity-panel .planet-btn[data-name="Moon"]` (also Mars, Jupiter, Space, Earth) |
 | Tool | `[data-tool="ball"]` (also `block`, `ramp`, `eraser`, …) |
-| Chaos action | `#btn-explode`, `#btn-rain`, `#btn-pause`, `#btn-clear`, … |
+| Chaos action | `#btn-explode`, `#btn-rain`, `#btn-pause`, `#btn-clear`, `#btn-timewarp`, … |
+| Slow-motion toggle | `#toolbar [data-tool="slomo"]` |
 | Slot | `#save-slot` (`aria-label="Save slot"`) — user values `1`–`3`, examples `example:kinetic-cascade`, `example:halo-garden`, `example:wreck-deck` |
 | Save cluster | `#save-cluster` — slot, hint, SAVE, LOAD. Stays out of `#chaos-actions` |
 | Slot hint | `#save-slot-hint` |
@@ -158,7 +159,7 @@ All helpers are executable. Invoke them from the repo root.
 | `./scripts/verify-chaos-engine drive save-load` | Browser journey for [features/save-load.md](../../features/save-load.md) |
 | `./scripts/verify-chaos-engine drive world-renderer` | [World renderer](features/world-renderer.md), DPR, continued play through context loss, restoration and forced Canvas |
 | `./scripts/verify-chaos-engine drive spawn-objects` | Tap Ball, drag to launch Block and read motion |
-| `./scripts/verify-chaos-engine drive chaos-actions` | Explode a populated scene, rain objects and pause/resume |
+| `./scripts/verify-chaos-engine drive chaos-actions` | Explode a populated scene, rain objects, pause and resume, and capture frame motion for both slow-motion controls |
 | `./scripts/verify-chaos-engine drive gravity` | Check all planets and measure Moon and Earth fall rates |
 | `./scripts/verify-chaos-engine drive sandbox-controls` | Clear, load/end a hosted lesson and verify the world and HUD pixels in the SNAP download |
 | `./scripts/verify-chaos-engine drive example-scenes` | Browser journey for [features/example-scenes.md](../../features/example-scenes.md) |

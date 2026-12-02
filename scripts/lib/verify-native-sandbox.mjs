@@ -106,6 +106,37 @@ async function chaos(page, api) {
   api.record('freeze-and-thaw-same-body',
     frozen?.static && frozen.vx === 0 && frozen.vy === 0 && thawed && !thawed.static,
     { before: freezeTarget, frozen, thawed });
+
+  for (const [mode, selector] of [
+    ['time-warp', '#btn-timewarp'], ['toolbar-slow-motion', '#toolbar [data-tool="slomo"]']
+  ]) {
+    await page.goto(api.url);
+    await page.waitForFunction(() => engine.ready);
+    await page.click('#btn-pause');
+    await tap(page, 0.42, 0.22);
+    await waitCount(page, 1);
+    await page.click(selector);
+    await page.click('#btn-pause');
+    await page.waitForFunction(() => engine.timing.timeScale === 0.2);
+    const frames = await page.evaluate(async () => {
+      const ball = Composite.allBodies(world).find(body => body.render.type === 'ball');
+      const frames = [];
+      for (let i = 0; i < 25; i++) {
+        const wallTime = await new Promise(requestAnimationFrame);
+        frames.push({ wallTime, y: ball.position.y, step: engine.stepCount, simTime: engine.timing.timestamp });
+      }
+      return frames;
+    });
+    const movingFrames = frames.slice(1).filter((frame, i) =>
+      frame.y > frames[i].y && frame.step === frames[i].step + 1).length;
+    const first = frames[0], last = frames.at(-1);
+    const rate = (last.simTime - first.simTime) / (last.wallTime - first.wallTime);
+    api.record(`${mode}-moves-on-every-animation-frame`,
+      movingFrames === frames.length - 1 && Math.abs(rate - 0.2) < 0.035,
+      { selector, movingFrames, measuredIntervals: frames.length - 1, rate });
+    await fs.writeFile(path.join(api.outDir, `${mode}-frames.json`), JSON.stringify(frames, null, 2));
+    await api.shot(page, `06-${mode}.png`);
+  }
 }
 
 async function gravity(page, api) {
@@ -170,6 +201,10 @@ async function controls(page, api) {
     await page.click('#btn-pause');
     await page.waitForFunction(() => paused);
     const [ball] = await motion(page);
+    const preserveDrawingBuffer = await page.evaluate(() =>
+      document.querySelector('.world-layer')?.getContext('webgl2').getContextAttributes().preserveDrawingBuffer
+    );
+    api.record('snap-uses-unpreserved-webgl-buffer', preserveDrawingBuffer === false, { preserveDrawingBuffer });
     await page.click('#btn-screenshot');
     let snapshot;
     const deadline = Date.now() + 5000;

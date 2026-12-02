@@ -1,7 +1,9 @@
 /* Sandbox tool coordinates are pixels and velocities are pixels per 60 Hz
  * tick. Only the backend boundary uses metres, seconds and Rapier handles. */
 globalThis.ChaosPhysics = (() => {
+  const FIXED_DT = 1 / 60;
   const STEP_MS = 1000 / 60;
+  const MIN_STEP_MS = STEP_MS / 10;
   const STEP_MS_SQUARED = STEP_MS * STEP_MS;
   const MAX_STEPS = 4;
   const SCALE = 50;
@@ -72,7 +74,7 @@ globalThis.ChaosPhysics = (() => {
     const event = engine.event;
     event.name = name;
     event.timestamp = engine.timing.timestamp;
-    event.delta = STEP_MS;
+    event.delta = engine.timing.lastDelta;
     event.pairs = pairs;
     for (let i = 0; i < callbacks.length; i++) callbacks[i](event);
   }
@@ -411,7 +413,7 @@ globalThis.ChaosPhysics = (() => {
       body.render.color = color;
       collectRender(metadata(body));
     },
-    setPosition(body, position, updateVelocity = false) {
+    setPosition(body, position, updateVelocity = false, stepScale = 1) {
       const dx = position.x - body.position.x, dy = position.y - body.position.y;
       if (dx === 0 && dy === 0) return;
       body.position.x = position.x;
@@ -426,12 +428,12 @@ globalThis.ChaosPhysics = (() => {
         if (record.kinematic && updateVelocity) raw.rbSetNextKinematicTranslation(handle, position.x / SCALE, position.y / SCALE);
         else raw.rbSetTranslation(handle, position.x / SCALE, position.y / SCALE, updateVelocity);
       }
-      if (updateVelocity) setVelocity(body, dx, dy);
+      if (updateVelocity) setVelocity(body, dx / stepScale, dy / stepScale);
       updateGeometry(body, record);
       collectRender(record);
     },
-    translate(body, translation, updateVelocity = false) {
-      Body.setPosition(body, Vector.add(body.position, translation), updateVelocity);
+    translate(body, translation, updateVelocity = false, stepScale = 1) {
+      Body.setPosition(body, Vector.add(body.position, translation), updateVelocity, stepScale);
     },
     setAngle(body, angle, updateVelocity = false) {
       const delta = angle - body.angle;
@@ -998,7 +1000,7 @@ globalThis.ChaosPhysics = (() => {
     state.joint = null;
   }
 
-  function updateJoint(engine, link) {
+  function updateJoint(engine, link, stepScale) {
     const a = link.bodyA ? records.get(link.bodyA) : null;
     const b = link.bodyB ? records.get(link.bodyB) : null;
     if ((link.bodyA && !a?.rigid) || (link.bodyB && !b?.rigid) || (!a && !b)) return;
@@ -1019,12 +1021,12 @@ globalThis.ChaosPhysics = (() => {
         state.joint.setContactsEnabled(false);
       }
     }
-    if (mode === 2) applySpring(link, a?.body, b?.body);
+    if (mode === 2) applySpring(link, a?.body, b?.body, stepScale);
   }
 
   // Adjustable distance constraints use scalar impulses. This preserves their
   // rest length, damping, and off-center torque while Winch can reel every tick.
-  function applySpring(link, a, b) {
+  function applySpring(link, a, b, stepScale) {
     const wa = a?.inverseMass ?? 0, wb = b?.inverseMass ?? 0;
     if (!wa && !wb) return;
     const ia = a?.inverseInertia ?? 0, ib = b?.inverseInertia ?? 0;
@@ -1043,8 +1045,10 @@ globalThis.ChaosPhysics = (() => {
     const vb = (b?.velocity.x ?? 0) * nx + (b?.velocity.y ?? 0) * ny + (b?.angularVelocity ?? 0) * rb;
     const stiffness = Math.min(0.72, link.stiffness * 2.5);
     const damping = Math.min(0.82, Math.max(link.damping * (stiffness ? 2 : 4), Math.sqrt(stiffness) * 0.55));
-    const correction = within(extension * stiffness + (vb - va) * damping, -28, 28);
-    if (Math.abs(correction) < 0.006) return;
+    const stepDamping = stepScale === 1 ? damping : 1 - Math.pow(1 - damping, stepScale);
+    const correction = within(extension * stiffness * stepScale + (vb - va) * stepDamping,
+      -28 * stepScale, 28 * stepScale);
+    if (Math.abs(correction) < 0.006 * stepScale) return;
     const impulse = correction / (wa + wb + ra * ra * ia + rb * rb * ib);
     if (wa) {
       setVelocity(a, a.velocity.x + nx * impulse * wa, a.velocity.y + ny * impulse * wa);
@@ -1056,7 +1060,7 @@ globalThis.ChaosPhysics = (() => {
     }
   }
 
-  function configureStep(engine, record, gravityX, gravityY) {
+  function configureStep(engine, record, gravityX, gravityY, forceDelta, stepScale) {
     const { body, rigid } = record;
     synchronizeConfig(record);
     record.preVX = body.velocity.x;
@@ -1073,28 +1077,32 @@ globalThis.ChaosPhysics = (() => {
     // discrete contacts in crowds and keep commanded launches intact.
     const forceLimit = engine.crowded ? record.crowdForceLimit : FORCE_SPEED;
     const limit = Math.max(forceLimit, body.speed);
+    let retention = 1;
     if (moves) {
       if (record.machineTiming) {
-        const retention = 1 - body.frictionAir;
+        retention = 1 - body.frictionAir;
+        if (stepScale !== 1) retention = Math.pow(Math.max(0, retention), stepScale);
         record.preVX *= retention;
         record.preVY *= retention;
       }
-      record.preVX += gravityX + fx * body.inverseMass * STEP_MS_SQUARED;
-      record.preVY += gravityY + fy * body.inverseMass * STEP_MS_SQUARED;
+      // Velocities and speed limits stay in pixels per 60 Hz tick. Only
+      // the change in velocity from acceleration depends on this step's dt.
+      record.preVX += gravityX + fx * body.inverseMass * forceDelta;
+      record.preVY += gravityY + fy * body.inverseMass * forceDelta;
       const speedSquared = record.preVX * record.preVX + record.preVY * record.preVY;
       if (speedSquared > limit * limit) {
         const ratio = limit / Math.sqrt(speedSquared);
         record.preVX *= ratio;
         record.preVY *= ratio;
-        fx = (record.preVX - body.velocity.x - gravityX) * body.mass / STEP_MS_SQUARED;
-        fy = (record.preVY - body.velocity.y - gravityY) * body.mass / STEP_MS_SQUARED;
+        fx = (record.preVX - body.velocity.x - gravityX) * body.mass / forceDelta;
+        fy = (record.preVY - body.velocity.y - gravityY) * body.mass / forceDelta;
       }
     }
     // Workbench actuators use the end-of-tick velocity for travel. Integrate
     // their forces once before Rapier resolves contacts and joints.
     if (record.machineTiming && moves) {
       setVelocity(body, record.preVX, record.preVY, Boolean(fx || fy));
-      const spin = body.angularVelocity * (1 - body.frictionAir) + torque * body.inverseInertia * STEP_MS_SQUARED;
+      const spin = body.angularVelocity * retention + torque * body.inverseInertia * forceDelta;
       if (spin !== body.angularVelocity) setSpin(body, spin, Boolean(torque));
       body.force.x = body.force.y = body.torque = 0;
       fx = fy = 0;
@@ -1171,7 +1179,7 @@ globalThis.ChaosPhysics = (() => {
 
   function initializeEngine(engine) {
     const backend = engine.backend = new rapier.World({ x: 0, y: 0 });
-    backend.timestep = STEP_MS / 1000;
+    backend.timestep = FIXED_DT;
     backend.maxCcdSubsteps = 2;
     engine.queue = new rapier.EventQueue(true);
     engine.anchor = backend.createRigidBody(rapier.RigidBodyDesc.fixed());
@@ -1198,10 +1206,12 @@ globalThis.ChaosPhysics = (() => {
     for (const body of engine.world.bodies) attachBody(engine, body);
   }
 
-  function step(engine) {
+  function step(engine, delta) {
     const backend = engine.backend;
-    engine.timing.timestamp += STEP_MS;
-    engine.timing.lastDelta = STEP_MS;
+    engine.timing.timestamp += delta;
+    engine.timing.lastDelta = delta;
+    const stepScale = delta / STEP_MS;
+    const forceDelta = STEP_MS_SQUARED * stepScale;
     emit(engine, 'beforeUpdate');
     emit(engine, 'beforeSolve');
 
@@ -1209,10 +1219,12 @@ globalThis.ChaosPhysics = (() => {
     engine.crowded = renderRecords.length >= CROWD_SIZE && engine.enableSleeping;
     engine.sampleContacts = engine.crowded && engine.crowdContactEffects && !engine.needsAllContacts?.();
     const links = engine.world.constraints;
-    for (let i = 0; i < links.length; i++) updateJoint(engine, links[i]);
+    for (let i = 0; i < links.length; i++) updateJoint(engine, links[i], stepScale);
     const gx = gravity.x * gravity.scale, gy = gravity.y * gravity.scale;
-    const gravityX = gx * STEP_MS_SQUARED, gravityY = gy * STEP_MS_SQUARED;
-    for (let i = 0; i < renderRecords.length; i++) configureStep(engine, renderRecords[i], gravityX, gravityY);
+    const gravityX = gx * forceDelta, gravityY = gy * forceDelta;
+    for (let i = 0; i < renderRecords.length; i++) {
+      configureStep(engine, renderRecords[i], gravityX, gravityY, forceDelta, stepScale);
+    }
 
     rawGravity.x = gx * FORCE_SCALE;
     rawGravity.y = gy * FORCE_SCALE;
@@ -1231,7 +1243,7 @@ globalThis.ChaosPhysics = (() => {
     for (let i = 0; i < renderRecords.length; i++) readMotion(engine, renderRecords[i]);
     for (let i = 0; i < links.length; i++) {
       const link = links[i];
-      if (link.stiffness === 0 && link.damping > 0) applySpring(link, link.bodyA, link.bodyB);
+      if (link.stiffness === 0 && link.damping > 0) applySpring(link, link.bodyA, link.bodyB, stepScale);
     }
     engine.queue.drainCollisionEvents(engine.onCollision);
     if (engine.starts.length) emit(engine, 'collisionStart', engine.starts);
@@ -1263,11 +1275,24 @@ globalThis.ChaosPhysics = (() => {
     },
     update(engine, elapsed = STEP_MS) {
       if (!engine.ready || !(elapsed > 0) || !Number.isFinite(elapsed)) return 0;
-      engine.accumulator += Math.min(elapsed * engine.timing.timeScale, STEP_MS * MAX_STEPS);
+      const timeScale = engine.timing.timeScale;
+      const scaledElapsed = elapsed * timeScale;
+      if (!(scaledElapsed > 0)) return 0;
+      if (timeScale < 1 && scaledElapsed < STEP_MS) {
+        const delta = Math.max(MIN_STEP_MS, scaledElapsed);
+        engine.backend.timestep = delta / 1000;
+        try {
+          step(engine, delta);
+        } finally {
+          engine.backend.timestep = FIXED_DT;
+        }
+        return 1;
+      }
+      engine.accumulator += Math.min(scaledElapsed, STEP_MS * MAX_STEPS);
       let count = 0;
       while (engine.accumulator + 0.000001 >= STEP_MS && count < MAX_STEPS) {
         engine.accumulator -= STEP_MS;
-        step(engine);
+        step(engine, STEP_MS);
         count++;
       }
       return count;
@@ -1297,5 +1322,5 @@ globalThis.ChaosPhysics = (() => {
   };
 
   return { Engine, Bodies, Body, Composite, Constraint, Vector, Bounds, Detector, Events, Query, Sleeping, Common,
-    STEP_MS, MAX_STEPS, CROWD_SIZE, initialize };
+    STEP_MS, MIN_STEP_MS, MAX_STEPS, CROWD_SIZE, initialize };
 })();

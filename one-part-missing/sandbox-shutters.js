@@ -1,4 +1,3 @@
-import { keepRouteFlags } from '../flags.js';
 import { studyPage } from './discovery/setup-address.js';
 
 const actorName = {
@@ -43,7 +42,7 @@ export function installShutters(M, engine, world, launcher, feedback) {
         previousLink = launcher.getAttribute('href');
         previousTitle = launcher.title;
       }
-      launcher.href = keepRouteFlags(back);
+      launcher.href = back;
       launcher.title = 'Return to this experiment';
     } else if (previousLink !== null && launcher) {
       launcher.setAttribute('href', previousLink);

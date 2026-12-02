@@ -8,9 +8,7 @@ export async function stationFile(
   { page = 'index.html', script = 'desk.js', extraStyles = [] } = {},
 ) {
   const root = new URL('../', document.baseURI);
-  const flags = new URL('../flags.js', root);
-  const id = (url) =>
-    url.href === flags.href ? 'control/sandbox-flags' : 'control/' + url.pathname.slice(root.pathname.length);
+  const id = (url) => 'control/' + url.pathname.slice(root.pathname.length);
   const seen = new Set(),
     imports = {};
   async function collect(url) {
@@ -21,8 +19,7 @@ export async function stationFile(
       /(\b(?:from\s*|import\(\s*)['"])(\.\.?\/[\w./-]+\.js)(['"])/g,
       (_, start, spec, end) => {
         const child = new URL(spec, url);
-        if (child.href !== flags.href &&
-            (child.origin !== root.origin || !child.pathname.startsWith(root.pathname)))
+        if (child.origin !== root.origin || !child.pathname.startsWith(root.pathname))
           throw Error('Unexpected module path');
         deps.push(child);
         return start + id(child) + end;

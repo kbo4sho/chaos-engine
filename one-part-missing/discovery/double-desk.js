@@ -1,4 +1,3 @@
-import { keepRouteFlags } from '../../flags.js';
 import {setupAddress,readSetupAddress,sandboxAddress} from './setup-address.js';
 import { pathReader, recordedPath } from '../path-reader.js';
 import { stationFile } from '../station-file.js';
@@ -162,7 +161,7 @@ function refresh() {
   el('next').hidden = viewOnly || earned?.count !== 2;
   el('return-panel').hidden = !(completed && tape.count === 2 && !document.body.dataset.double);
   el('sandbox').hidden=Boolean(document.body.dataset.double);
-  el('sandbox').href=keepRouteFlags(sandboxAddress('shutters',viewOnly?takeRoute(rig,settings):setupAddress(rig.sheet||rig.id,settings)));
+  el('sandbox').href=sandboxAddress('shutters',viewOnly?takeRoute(rig,settings):setupAddress(rig.sheet||rig.id,settings));
   el('return-copy').hidden = viewOnly;
   el('try-sheet').hidden = !viewOnly;
   el('try-sheet').href = '#' + (rig.sheet || rig.id);

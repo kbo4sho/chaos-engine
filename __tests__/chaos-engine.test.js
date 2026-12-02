@@ -411,7 +411,7 @@ describe('Winch Tool', () => {
     expect(source).toContain('function toggleWinch(entry)');
     expect(source).toContain('entry.targetLength = reelingOut ? entry.maxLength : entry.minLength');
     expect(source).toContain('entry.constraint.length = nextLength');
-    expect(scriptContent).toContain('updateWinches(timeScale);');
+    expect(scriptContent).toContain('updateWinches(stepScale);');
   });
 
   it('should render accessible feedback and clean selection/cables on tool change, Snip, Eraser, or Clear', () => {
@@ -770,7 +770,7 @@ describe('Zipline Tool', () => {
     expect(source).toContain('entry.progress = getZiplineStep');
     expect(source).toContain('Body.setPosition(entry.body');
     expect(source).toContain('if (entry.progress >= 1) releaseZipline(entry, true)');
-    expect(scriptContent).toContain('updateZiplines(timeScale);');
+    expect(scriptContent).toContain('updateZiplines(stepScale);');
   });
 
   it('should render cable feedback and clean selection and rides on tool change, Eraser, or Clear', () => {
@@ -840,7 +840,7 @@ describe('Press Tool', () => {
     expect(source).toContain('body.pressCount = (body.pressCount || 0) + 1');
     expect(source).toContain('Body.setVelocity(body');
     expect(source).toContain('function updatePresses(timeScale = 1)');
-    expect(scriptContent).toContain('updatePresses(timeScale);');
+    expect(scriptContent).toContain('updatePresses(stepScale);');
     expect(scriptContent).toContain('!pair.bodyA.isPressPart && !pair.bodyB.isPressPart');
     expect(source).toContain('PRESS_MAX_PASSES = 3');
   });
@@ -1183,7 +1183,7 @@ describe('Piston Tool', () => {
     expect(source).toContain('body.isPiston = true');
     expect(source).toContain('entry.targetX = extending ? entry.extendedX : entry.retractedX');
     expect(source).toContain('Body.setPosition(entry.body, { x:step.x, y:entry.y }, true)');
-    expect(scriptContent).toContain('updatePistons(timeScale)');
+    expect(scriptContent).toContain('updatePistons(stepScale)');
   });
 
   it('should provide touch targeting, rendering, feedback, and cleanup', () => {
@@ -1256,7 +1256,7 @@ describe('Hatch Tool', () => {
     expect(source).toContain('entry.targetAngle = opening ? entry.direction * Math.PI / 2 : 0');
     expect(source).toContain('Body.setPosition(entry.body, center, true)');
     expect(source).toContain('Body.setAngle(entry.body, angle, true)');
-    expect(scriptContent).toContain('updateHatches(timeScale)');
+    expect(scriptContent).toContain('updateHatches(stepScale)');
   });
 
   it('should provide touch targeting, rendering, feedback, and cleanup', () => {
@@ -1404,8 +1404,8 @@ describe('Elevator Tool', () => {
     expect(source).toContain('Body.setPosition(entry.body');
     expect(source).toContain('function isBodyOnElevator(body, entry');
     expect(source).toContain('Matter.Sleeping.set(body, false)');
-    expect(source).toContain('Body.translate(body, { x:0, y:deltaY }, true)');
-    expect(scriptContent).toContain('updateElevators(timeScale)');
+    expect(source).toContain('Body.translate(body, { x:0, y:deltaY }, true, timeScale)');
+    expect(scriptContent).toContain('updateElevators(stepScale)');
   });
 
   it('should provide touch targeting, feedback, rendering, Eraser cleanup, and Clear cleanup', () => {
@@ -4996,7 +4996,7 @@ describe('Impact Combo System', () => {
 
   it('should hook combos into collision energy and decay them over time', () => {
     expect(scriptContent).toContain('registerImpactCombo(relVel, px, py, comboBudget > 0)');
-    expect(scriptContent).toContain('if (comboTimer > 0) {');
+    expect(scriptContent).toContain('if (wallTick && comboTimer > 0) {');
     expect(scriptContent).toContain('comboTimer--');
     expect(scriptContent).toContain('if (comboTimer <= 0) comboCount = 0');
     expect(scriptContent).toContain('comboFlash = Math.max(0, comboFlash - dt * 3)');
@@ -5235,7 +5235,7 @@ describe('Visual Effects', () => {
     expect(scriptContent).toContain('r.clearScale || 1');
     expect(scriptContent).toContain('spawnScale * clearScale * resizeScale * squashScaleX');
     expect(scriptContent).toContain('spawnScale * clearScale * resizeScale * squashScaleY');
-    expect(scriptContent).toContain('updateClearVortex(timestamp)');
+    expect(scriptContent).toContain('updateClearVortex(timestamp, stepScale)');
     expect(scriptContent).toContain('drawClearVortex(timestamp)');
   });
 

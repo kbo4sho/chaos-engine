@@ -4,6 +4,7 @@ import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { saveBrowserFile } from './save-browser-file.mjs';
+import { configureWorkshopFlags } from './verify-workshop-flags.mjs';
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const patch = '\n/* sample-lesson */\n';
@@ -94,7 +95,8 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
         if (r.fromServiceWorker()) sources.push(new URL(r.url()).pathname);
       });
     };
-    await start.goto(host.url + '?flags=offline-workshop');
+    await start.goto(host.url);
+    await configureWorkshopFlags(start, 'offline-workshop');
     const opened = new Promise((done) => start.once('popup', done));
     await start.click('#puzzle-launcher');
     const p = await opened;
@@ -259,7 +261,7 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
       ['fault', 'fault-desk/', '#case-select option', 'fault-desk'],
     ]) {
       const address = new URL(route, base);
-      address.searchParams.set('flags', flag ? 'offline-workshop,' + flag : 'offline-workshop');
+      if (flag) address.searchParams.set('flags', flag);
       await offline.goto(address.href);
       await offline.waitForSelector(selector);
       record('offline-station-' + name, true, await offline.title());

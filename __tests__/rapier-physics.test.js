@@ -43,6 +43,61 @@ describe('Rapier sandbox integration', () => {
     expect(b.velocity).toEqual(a.velocity);
     expect(Engine.update(uneven, 5000)).toBe(MAX_STEPS);
     expect(Engine.update(uneven, 0)).toBe(0);
+    uneven.timing.timeScale = 2;
+    expect(Engine.update(uneven, STEP_MS)).toBe(2);
+  });
+
+  it.each([1, 0.2])('moves a falling body every slow-motion update at %sx elapsed', elapsedScale => {
+    const engine = create();
+    const ball = Bodies.circle(200, 100, 10);
+    Composite.add(engine.world, ball);
+    engine.timing.timeScale = 0.2;
+    const delta = Math.max(STEP_MS * 0.1, STEP_MS * elapsedScale * 0.2);
+    let updates = 0;
+    Events.on(engine, 'afterUpdate', event => {
+      expect(event.delta).toBeCloseTo(delta, 8);
+      updates++;
+    });
+    for (let frame = 0; frame < 60; frame++) {
+      const previousY = ball.position.y;
+      expect(Engine.update(engine, STEP_MS * elapsedScale)).toBe(1);
+      expect(ball.position.y).toBeGreaterThan(previousY);
+      expect(engine.backend.timestep).toBeCloseTo(STEP_MS / 1000, 8);
+    }
+    expect(updates).toBe(60);
+    expect(engine.timing.timestamp).toBeCloseTo(delta * 60, 8);
+  });
+
+  it('covers the same falling distance over one second at 0.2x as 0.2 seconds at 1x', () => {
+    const slow = create(), regular = create();
+    const a = Bodies.circle(200, 100, 10), b = Bodies.circle(200, 100, 10);
+    Composite.add(slow.world, a);
+    Composite.add(regular.world, b);
+    slow.timing.timeScale = 0.2;
+    ticks(slow, 60);
+    ticks(regular, 12);
+    expect(slow.timing.timestamp).toBeCloseTo(regular.timing.timestamp, 8);
+    expect(Math.abs(a.position.y - b.position.y)).toBeLessThan(1);
+    expect(Math.abs(a.velocity.y - b.velocity.y)).toBeLessThan(0.02);
+  });
+
+  it('keeps impact speed in launch units during a slow-motion bounce', () => {
+    const engine = create();
+    floor(engine);
+    const ball = Bodies.circle(300, 270, 10, { restitution: 0.82, frictionAir: 0 });
+    Composite.add(engine.world, ball);
+    Body.setVelocity(ball, { x: 0, y: 12 });
+    engine.timing.timeScale = 0.2;
+    let hits = 0, impactSpeed = 0;
+    Events.on(engine, 'collisionStart', ({ pairs, delta }) => {
+      hits += pairs.length;
+      impactSpeed = pairs[0].impactSpeed;
+      expect(delta).toBeCloseTo(STEP_MS * 0.2, 8);
+    });
+    ticks(engine, 11);
+    expect(hits).toBe(1);
+    expect(impactSpeed).toBeGreaterThan(12);
+    expect(ball.velocity.y).toBeLessThan(-7);
   });
 
   it('bounces a dropped ball under gravity and reports pre-impact speed', () => {

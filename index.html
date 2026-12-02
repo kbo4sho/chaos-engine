@@ -4558,7 +4558,7 @@ function startClearVortex(bodiesToClear) {
   }
 }
 
-function updateClearVortex(timestamp) {
+function updateClearVortex(timestamp, stepScale) {
   if (!clearAnimating || !clearVortex) return;
 
   const elapsed = timestamp - clearVortex.start;
@@ -4582,7 +4582,7 @@ function updateClearVortex(timestamp) {
       x: (dx / dist) * pull + tangentX * spin,
       y: (dy / dist) * pull + tangentY * spin
     });
-    Body.setAngularVelocity(b, b.angularVelocity + 0.035 * (b.clearVortexSpin || 1));
+    Body.setAngularVelocity(b, b.angularVelocity + 0.035 * (b.clearVortexSpin || 1) * stepScale);
   });
 
   if (timestamp - clearVortex.lastParticle > 45) {
@@ -13867,11 +13867,11 @@ function updateElevators(timeScale = 1) {
     const step = getElevatorStep(previousY, entry.targetY, ELEVATOR_SPEED * timeScale);
     const riders = Composite.allBodies(world).filter(body => isBodyOnElevator(body, entry, previousY));
     entry.body.elevatorDirection = step.direction;
-    Body.setPosition(entry.body, { x:entry.body.position.x, y:step.y }, true);
+    Body.setPosition(entry.body, { x:entry.body.position.x, y:step.y }, true, timeScale);
     const deltaY = step.y - previousY;
     riders.forEach(body => {
       Matter.Sleeping.set(body, false);
-      Body.translate(body, { x:0, y:deltaY }, true);
+      Body.translate(body, { x:0, y:deltaY }, true, timeScale);
     });
     if (step.reached) Body.setVelocity(entry.body, { x:0, y:0 });
   });
@@ -20015,9 +20015,10 @@ let renderedObjectCount = -1;
 let prunedWorldVersion = -1;
 const renderState = { bodies: null, particles, trails };
 
-function tickSandbox(timestamp) {
+function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
   const dt = Matter.STEP_MS / 1000;
-  engine.forceScale = paused ? 0 : (timeWarpActive || sloMoActive) ? 0.2 : 1;
+  const stepScale = timeScale === 1 ? 1 : Math.max(Matter.MIN_STEP_MS, elapsed * timeScale) / Matter.STEP_MS;
+  engine.forceScale = paused ? 0 : 1;
   runPendingPhysicsActions(timestamp);
   if (prunedWorldVersion !== world.version) {
     pruneStruts();
@@ -20066,7 +20067,7 @@ function tickSandbox(timestamp) {
 
   // Wind
   if (windTimer > 0) {
-    windTimer--;
+    if (wallTick) windTimer--;
     const allBodies = Composite.allBodies(world);
     allBodies.forEach(b => {
       if (!b.isStatic) Body.applyForce(b, b.position, {x: windForce, y: 0});
@@ -20077,7 +20078,7 @@ function tickSandbox(timestamp) {
   if (flippers.length) flippers = flippers.filter(f => {
     if (!Composite.get(world, f.body.id, 'body')) return false;
     const active = f.activeFrames > 0;
-    if (active && !paused) f.activeFrames--;
+    if (active && !paused) f.activeFrames = Math.max(0, f.activeFrames - stepScale);
     const targetVelocity = getFlipperAngularVelocity(f.side, f.body.angle, active);
     Body.setAngularVelocity(f.body, targetVelocity);
     return true;
@@ -20091,7 +20092,8 @@ function tickSandbox(timestamp) {
     }
     if (b.isStatic) return;
     const targetSpeed = direction * 0.24;
-    Body.setAngularVelocity(b, b.angularVelocity + (targetSpeed - b.angularVelocity) * 0.35);
+    const recovery = stepScale === 1 ? 0.35 : 1 - Math.pow(0.65, stepScale);
+    Body.setAngularVelocity(b, b.angularVelocity + (targetSpeed - b.angularVelocity) * recovery);
   });
 
   // Ocean mode — water drag + bubbles
@@ -20107,7 +20109,7 @@ function tickSandbox(timestamp) {
       });
     });
     // Spawn bubble particles from bottom
-    if (Math.random() < 0.3) {
+    if (wallTick && Math.random() < 0.3) {
       oceanBubbles.push({
         x: Math.random() * canvas.width,
         y: canvas.height + 5,
@@ -20118,7 +20120,7 @@ function tickSandbox(timestamp) {
       });
     }
     // Update bubbles
-    for (let i = oceanBubbles.length - 1; i >= 0; i--) {
+    if (wallTick) for (let i = oceanBubbles.length - 1; i >= 0; i--) {
       const bub = oceanBubbles[i];
       bub.y -= bub.speed;
       bub.x += Math.sin(bub.wobble + bub.y * 0.02) * 0.3;
@@ -20136,10 +20138,10 @@ function tickSandbox(timestamp) {
 
   // Anti-gravity pulse
   if (antiGravActive && antiGravTimer > 0) {
-    antiGravTimer--;
+    if (wallTick) antiGravTimer--;
     engine.gravity.y = -0.5; // reversed gravity
     // Floating sparkle particles
-    if (antiGravTimer % 8 === 0) {
+    if (wallTick && antiGravTimer % 8 === 0) {
       particles.emit(
         Math.random() * canvas.width, canvas.height * 0.6 + Math.random() * canvas.height * 0.4, (Math.random()-0.5)*1.5, -(1 + Math.random()*3),
         0.6 + Math.random()*0.6, ['#0abdc6','#cc00ff','#00ff41'][Math.floor(Math.random()*3)], 1 + Math.random()*2
@@ -20156,7 +20158,7 @@ function tickSandbox(timestamp) {
 
   // Black hole
   if (blackHoleActive && blackHoleTimer > 0) {
-    blackHoleTimer--;
+    if (wallTick) blackHoleTimer--;
     const allBH = Composite.allBodies(world);
     allBH.forEach(b => {
       if (b.isStatic) return;
@@ -20172,7 +20174,7 @@ function tickSandbox(timestamp) {
       }
       // Spaghettification spin
       if (dist < 80) {
-        Body.setAngularVelocity(b, b.angularVelocity + (Math.random()-0.5)*0.05);
+        Body.setAngularVelocity(b, b.angularVelocity + (Math.random()-0.5)*0.05 * stepScale);
       }
     });
     if (blackHoleTimer % 10 === 0) shakeIntensity = Math.max(shakeIntensity, 3);
@@ -20204,7 +20206,7 @@ function tickSandbox(timestamp) {
       }
     }
   }
-  if (blackHoleAlpha > 0 && !blackHoleActive) {
+  if (wallTick && blackHoleAlpha > 0 && !blackHoleActive) {
     blackHoleAlpha -= dt * 2;
     if (blackHoleAlpha < 0) blackHoleAlpha = 0;
   }
@@ -20222,7 +20224,7 @@ function tickSandbox(timestamp) {
   });
 
   // Time warp (slow-motion)
-  if (timeWarpActive && timeWarpTimer > 0) {
+  if (wallTick && timeWarpActive && timeWarpTimer > 0) {
     timeWarpTimer--;
     if (timeWarpTimer <= 0) {
       timeWarpActive = false;
@@ -20236,7 +20238,7 @@ function tickSandbox(timestamp) {
   // Portal teleportation
   if (portals.length === 2) {
     // Decay cooldowns
-    portalCooldowns.forEach((val, key) => {
+    if (wallTick) portalCooldowns.forEach((val, key) => {
       if (val <= 0) portalCooldowns.delete(key);
       else portalCooldowns.set(key, val - 1);
     });
@@ -20275,14 +20277,14 @@ function tickSandbox(timestamp) {
   }
 
   // Bumper flash decay
-  bumpers.forEach(bmp => {
+  if (wallTick) bumpers.forEach(bmp => {
     if (bmp.hitFlash > 0) bmp.hitFlash -= dt * 5;
     if (bmp.hitFlash < 0) bmp.hitFlash = 0;
   });
 
   // Mega bounce timer
   if (megaBounceActive && megaBounceTimer > 0) {
-    megaBounceTimer--;
+    if (wallTick) megaBounceTimer--;
     // Apply to newly spawned objects too
     const allMB = Composite.allBodies(world);
     allMB.forEach(b => {
@@ -20308,7 +20310,7 @@ function tickSandbox(timestamp) {
 
   // Vortex
   if (vortexActive && vortexTimer > 0) {
-    vortexTimer--;
+    if (wallTick) vortexTimer--;
     const allV = Composite.allBodies(world);
     allV.forEach(b => {
       if (b.isStatic) return;
@@ -20324,10 +20326,10 @@ function tickSandbox(timestamp) {
         x: tangentX * spinStrength - (dx/dist) * pullStrength,
         y: tangentY * spinStrength - (dy/dist) * pullStrength
       });
-      Body.setAngularVelocity(b, b.angularVelocity + 0.01);
+      Body.setAngularVelocity(b, b.angularVelocity + 0.01 * stepScale);
     });
     // Swirl particles
-    if (vortexTimer % 6 === 0) {
+    if (wallTick && vortexTimer % 6 === 0) {
       const a = (performance.now()/200) + Math.random()*Math.PI*2;
       const d = 20 + Math.random()*80;
       particles.emit(
@@ -20342,12 +20344,14 @@ function tickSandbox(timestamp) {
     }
   }
 
-  updateClearVortex(timestamp);
+  updateClearVortex(timestamp, stepScale);
 
   // Tornado
   if (tornadoActive && tornadoTimer > 0) {
-    tornadoTimer--;
-    tornadoX += tornadoDir * 2.5;
+    if (wallTick) {
+      tornadoTimer--;
+      tornadoX += tornadoDir * 2.5;
+    }
     const tornadoY = canvas.height * 0.6;
     const tornadoRadius = 120;
     const allT = Composite.allBodies(world);
@@ -20365,11 +20369,11 @@ function tickSandbox(timestamp) {
           x: tangentX * strength * 0.5 + (tornadoX - b.position.x) / dist * strength * 0.3,
           y: -strength * 1.5
         });
-        Body.setAngularVelocity(b, b.angularVelocity + (Math.random()-0.5)*0.1);
+        Body.setAngularVelocity(b, b.angularVelocity + (Math.random()-0.5)*0.1 * stepScale);
       }
     });
     // Debris particles
-    if (tornadoTimer % 3 === 0) {
+    if (wallTick && tornadoTimer % 3 === 0) {
       const angle = Math.random() * Math.PI * 2;
       const d = Math.random() * 60;
       particles.emit(
@@ -20377,7 +20381,7 @@ function tickSandbox(timestamp) {
         0.5 + Math.random()*0.5, ['#ff8800','#ffaa33','#cc6600','#886633'][Math.floor(Math.random()*4)], 1 + Math.random()*3
       );
     }
-    if (tornadoTimer % 8 === 0) shakeIntensity = Math.max(shakeIntensity, 4);
+    if (wallTick && tornadoTimer % 8 === 0) shakeIntensity = Math.max(shakeIntensity, 4);
     if (tornadoTimer <= 0) {
       tornadoActive = false;
       shakeIntensity = 15;
@@ -20386,7 +20390,7 @@ function tickSandbox(timestamp) {
   }
 
   // Freeze timer
-  if (freezeActive && freezeTimer > 0) {
+  if (wallTick && freezeActive && freezeTimer > 0) {
     freezeTimer--;
     if (freezeTimer <= 0) {
       freezeActive = false;
@@ -20449,7 +20453,7 @@ function tickSandbox(timestamp) {
           Body.applyForceXY(b, b.position, dx * 0.00002, -strength);
         }
       }
-      if (timestamp % 80 < 16) {
+      if (wallTick && timestamp % 80 < 16) {
         particles.emit(
           fan.position.x + (Math.random()-0.5)*40, fan.position.y - 20, (Math.random()-0.5)*1.5, -(3 + Math.random()*4),
           0.4 + Math.random()*0.4, '#66ddff', 1 + Math.random()*2
@@ -20474,7 +20478,7 @@ function tickSandbox(timestamp) {
   }
 
   // Target practice timer
-  if (targetMode && targetTimer > 0) {
+  if (wallTick && targetMode && targetTimer > 0) {
     targetTimer--;
     // Check if all targets hit
     const remaining = targetBodies.filter(t => !t.targetHit);
@@ -20509,7 +20513,7 @@ function tickSandbox(timestamp) {
   }
 
   // Popcorn mode
-  if (popcornActive && popcornTimer > 0) {
+  if (wallTick && popcornActive && popcornTimer > 0) {
     popcornTimer--;
     if (popcornTimer % 15 === 0) {
       const dynBods = Composite.allBodies(world).filter(b => !b.isStatic);
@@ -20535,13 +20539,13 @@ function tickSandbox(timestamp) {
   }
 
   // Chromatic aberration decay
-  if (chromaticAberration > 0) {
+  if (wallTick && chromaticAberration > 0) {
     chromaticAberration *= 0.92;
     if (chromaticAberration < 0.3) chromaticAberration = 0;
   }
 
   // Ultra chaos mode (Konami code)
-  if (ultraChaosActive && ultraChaosTimer > 0) {
+  if (wallTick && ultraChaosActive && ultraChaosTimer > 0) {
     ultraChaosTimer--;
     // Every 20 frames, trigger a random chaos event
     if (ultraChaosTimer % 20 === 0) {
@@ -20585,27 +20589,26 @@ function tickSandbox(timestamp) {
   }
 
   // Gravity flip label timer
-  if (window._gravFlipTimer > 0) window._gravFlipTimer--;
-  if (comboTimer > 0) {
+  if (wallTick && window._gravFlipTimer > 0) window._gravFlipTimer--;
+  if (wallTick && comboTimer > 0) {
     comboTimer--;
     if (comboTimer <= 0) comboCount = 0;
   }
-  if (comboFlash > 0) comboFlash = Math.max(0, comboFlash - dt * 3);
+  if (wallTick && comboFlash > 0) comboFlash = Math.max(0, comboFlash - dt * 3);
 
   // Shake
-  if (shakeIntensity > 0) {
+  if (wallTick && shakeIntensity > 0) {
     shakeOffset.x = (Math.random()-0.5) * shakeIntensity;
     shakeOffset.y = (Math.random()-0.5) * shakeIntensity;
     shakeIntensity *= 0.92;
     if (shakeIntensity < 0.5) shakeIntensity = 0;
-  } else {
+  } else if (wallTick) {
     shakeOffset.x = 0;
     shakeOffset.y = 0;
   }
 
   // Physics step
   if (!paused) {
-    const timeScale = (timeWarpActive || sloMoActive) ? 0.2 : 1;
     applyFloatForces();
     applyLiftForces();
     applyOrbitForces();
@@ -20614,18 +20617,18 @@ function tickSandbox(timestamp) {
     applyGyroStabilizers();
     applyChargeForces();
     applyWeldLocks();
-    updateElevators(timeScale);
-    updateHatches(timeScale);
-    updatePistons(timeScale);
+    updateElevators(stepScale);
+    updateHatches(stepScale);
+    updatePistons(stepScale);
     updateSaws();
     updateCatapults(timestamp);
-    updatePresses(timeScale);
+    updatePresses(stepScale);
     updateGearboxes();
-    updateWinches(timeScale);
-    engine.forceScale = 1;
-    Engine.update(engine, Matter.STEP_MS * timeScale);
+    updateWinches(stepScale);
+    engine.timing.timeScale = timeScale;
+    Engine.update(engine, elapsed);
     updateTripwires();
-    updateZiplines(timeScale);
+    updateZiplines(stepScale);
     updateRails();
     updateRatchets();
   }
@@ -20759,12 +20762,15 @@ function loop(timestamp) {
   const elapsed = Math.max(0, Math.min(timestamp - lastTime, 50));
   const dt = elapsed / 1000;
   lastTime = timestamp;
-  // Keep a fixed tick and drop overdue ticks when drawing falls behind.
+  // Wall-time effects keep their 60 Hz cadence. Slow motion solves every
+  // animation frame, including frames between the fixed wall-time ticks.
   gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 2 - 1);
-  if (gameAccumulator + 0.000001 >= Matter.STEP_MS) {
-    gameAccumulator -= Matter.STEP_MS;
-    tickSandbox(timestamp);
-    if (!paused) updateMotionTrails(Composite.allBodies(world));
+  const wallTick = gameAccumulator + 0.000001 >= Matter.STEP_MS;
+  if (wallTick) gameAccumulator -= Matter.STEP_MS;
+  const slow = !paused && (timeWarpActive || sloMoActive);
+  if (wallTick || (slow && elapsed > 0)) {
+    tickSandbox(timestamp, slow ? elapsed : Matter.STEP_MS, slow ? 0.2 : 1, wallTick);
+    if (wallTick && !paused) updateMotionTrails(Composite.allBodies(world));
   }
 
   const allBodies = Composite.allBodies(world);
@@ -22587,10 +22593,8 @@ refreshSaveSlots();
 console.log('⚡ CHAOS ENGINE initialized');
 </script>
 <script type="module">
-import { applyFeatureFlags, keepOfflineWorkshop } from './flags.js';
+import { applyFeatureFlags } from './flags.js';
 applyFeatureFlags();
-const launcher = document.getElementById('puzzle-launcher');
-launcher.href = keepOfflineWorkshop(launcher.href);
 </script>
 <script type="module">
 import Rapier, { readBodyMotion } from './vendor/rapier-0.19.3.js';

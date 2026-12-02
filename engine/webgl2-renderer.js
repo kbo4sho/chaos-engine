@@ -439,8 +439,7 @@ globalThis.ChaosWorldRenderer = (() => {
     const canvas = overlay.ownerDocument.createElement('canvas');
     let renderer;
     try {
-      const gl = canvas.getContext('webgl2', {alpha: false, antialias: false, depth: false, stencil: false,
-        preserveDrawingBuffer: true});
+      const gl = canvas.getContext('webgl2', {alpha: false, antialias: false, depth: false, stencil: false});
       if (!gl) throw new Error('WebGL2 unavailable');
       canvas.className = 'world-layer';
       canvas.setAttribute('aria-hidden', 'true');

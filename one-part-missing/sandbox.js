@@ -1,5 +1,4 @@
 import { installShutters } from './sandbox-shutters.js';
-import { keepOfflineWorkshop } from '../flags.js';
 import { addTransmissions, installTransmissions, acceptsReceiver } from './transmissions.js';
 import { makeLinks, installRigging } from './rigging.js';
 import { instruments, installDevices } from './devices.js';
@@ -180,6 +179,6 @@ export async function installBench(api) {
   }
   makeLinks(M, world, items);
   addTransmissions(M, world, items);
-  if (!experiment) launcher.href = keepOfflineWorkshop('one-part-missing/#' + machine.id);
+  if (!experiment) launcher.href = 'one-part-missing/#' + machine.id;
   api.status(machine.title.toUpperCase() + ' · PAUSED · PRESS PLAY TO EXPERIMENT');
 }
