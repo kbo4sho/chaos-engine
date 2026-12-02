@@ -1,0 +1,103 @@
+{
+  "build": "head",
+  "revision": "3722f65f9d1f99f4d1dacd74b24f9d8b5f0fa789",
+  "indexSHA256": "a9c3cd56da8cc0b637c4bf2e9f01bbac8a29d3d2f5faf3f2a1db1ad0f14550d3",
+  "measuredAt": "2026-12-02T20:06:01.625Z",
+  "environment": {
+    "platform": "darwin",
+    "osRelease": "27.0.0",
+    "arch": "arm64",
+    "cpu": "Apple M4 Pro",
+    "chrome": "Chrome/158.0.8127.89",
+    "gpu": {
+      "uncapped": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)",
+      "vsync": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)"
+    }
+  },
+  "workload": {
+    "seed": 20261202,
+    "viewport": {
+      "width": 1280,
+      "height": 800,
+      "deviceScaleFactor": 1
+    },
+    "tools": [
+      "ball",
+      "block"
+    ],
+    "gravity": "Earth",
+    "grid": {
+      "normalSpacing": 64,
+      "denseSpacing": 14,
+      "denseScale": 0.2,
+      "minimumScalePadding": 0.95,
+      "maximumSpawnWidth": 70,
+      "normalSizeBodyCount": 80
+    },
+    "launch": {
+      "modulus": 19,
+      "offset": 9,
+      "stride": 7,
+      "vxScale": 0.25,
+      "vyBase": 1,
+      "vyStride": 0.5,
+      "vyCycle": 5
+    },
+    "particleSource": "sandbox explosion emitter",
+    "blastIntervalMs": 240,
+    "warmupMs": 250,
+    "warmupFrames": 4,
+    "measurementMs": 800,
+    "measurementFrames": 8,
+    "runs": 3,
+    "timeoutMs": 20000,
+    "bodies": [
+      80,
+      500,
+      1000,
+      2000,
+      4000
+    ],
+    "particles": [
+      0,
+      10000,
+      50000
+    ],
+    "pacing": [
+      "uncapped",
+      "vsync"
+    ]
+  },
+  "scenarios": [
+    {"bodies":80,"particles":0,"vsync":false,"bodyScale":1,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":58.89,"stepsPerSecond":19.98,"frameMedianMs":4.35,"frameP95Ms":11.3,"physicsStepMs":0.8,"renderMs":3.55,"drawCalls":5,"liveBodies":83.5,"maxLiveParticles":8604},
+    {"bodies":80,"particles":10000,"vsync":false,"bodyScale":1,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":584.63,"stepsPerSecond":59.96,"frameMedianMs":1.7,"frameP95Ms":2.9,"physicsStepMs":1.05,"renderMs":0.45,"drawCalls":5,"liveBodies":140,"maxLiveParticles":47675},
+    {"bodies":80,"particles":50000,"vsync":false,"bodyScale":1,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":572.21,"stepsPerSecond":59.96,"frameMedianMs":1.05,"frameP95Ms":2.9,"physicsStepMs":1.25,"renderMs":0.4,"drawCalls":5,"liveBodies":164,"maxLiveParticles":65487},
+    {"bodies":500,"particles":0,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":679.58,"stepsPerSecond":58.69,"frameMedianMs":0.7,"frameP95Ms":2.6,"physicsStepMs":1.1,"renderMs":0.4,"drawCalls":5,"liveBodies":746,"maxLiveParticles":11064},
+    {"bodies":500,"particles":10000,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":688.62,"stepsPerSecond":58.7,"frameMedianMs":0.7,"frameP95Ms":2.5,"physicsStepMs":1.1,"renderMs":0.5,"drawCalls":5,"liveBodies":680,"maxLiveParticles":15147},
+    {"bodies":500,"particles":50000,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":373.56,"stepsPerSecond":59.93,"frameMedianMs":2.2,"frameP95Ms":3.9,"physicsStepMs":1.2,"renderMs":0.5,"drawCalls":5,"liveBodies":615,"maxLiveParticles":53011},
+    {"bodies":1000,"particles":0,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":682.22,"stepsPerSecond":59.87,"frameMedianMs":0.6,"frameP95Ms":4.02,"physicsStepMs":3.3,"renderMs":0.4,"drawCalls":5,"liveBodies":1768,"maxLiveParticles":18891},
+    {"bodies":1000,"particles":10000,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":611.43,"stepsPerSecond":59.94,"frameMedianMs":1,"frameP95Ms":4.5,"physicsStepMs":3.2,"renderMs":0.4,"drawCalls":5,"liveBodies":1775,"maxLiveParticles":18887},
+    {"bodies":1000,"particles":50000,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":629.35,"stepsPerSecond":59.87,"frameMedianMs":0.8,"frameP95Ms":3.9,"physicsStepMs":2.6,"renderMs":0.5,"drawCalls":5,"liveBodies":1541,"maxLiveParticles":57836},
+    {"bodies":2000,"particles":0,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":396.35,"stepsPerSecond":59.16,"frameMedianMs":0.8,"frameP95Ms":12.4,"physicsStepMs":9.9,"renderMs":0.6,"drawCalls":5,"liveBodies":3421,"maxLiveParticles":26495},
+    {"bodies":2000,"particles":10000,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":422.54,"stepsPerSecond":58.7,"frameMedianMs":0.8,"frameP95Ms":11.46,"physicsStepMs":8.5,"renderMs":0.6,"drawCalls":5,"liveBodies":3525,"maxLiveParticles":26619},
+    {"bodies":2000,"particles":50000,"vsync":false,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":162.38,"stepsPerSecond":57.82,"frameMedianMs":2.55,"frameP95Ms":15.51,"physicsStepMs":7.5,"renderMs":0.6,"drawCalls":5,"liveBodies":3103,"maxLiveParticles":59560},
+    {"bodies":4000,"particles":0,"vsync":false,"bodyScale":0.16069805194805195,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":77.77,"stepsPerSecond":42,"frameMedianMs":11.4,"frameP95Ms":31.79,"physicsStepMs":16.6,"renderMs":1.1,"drawCalls":5,"liveBodies":5186,"maxLiveParticles":40948},
+    {"bodies":4000,"particles":10000,"vsync":false,"bodyScale":0.16069805194805195,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":63.79,"stepsPerSecond":42.22,"frameMedianMs":14.55,"frameP95Ms":31.82,"physicsStepMs":17.5,"renderMs":1.2,"drawCalls":5,"liveBodies":5365,"maxLiveParticles":42289},
+    {"bodies":4000,"particles":50000,"vsync":false,"bodyScale":0.16069805194805195,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":60.19,"stepsPerSecond":38.84,"frameMedianMs":16.55,"frameP95Ms":34.56,"physicsStepMs":18,"renderMs":1.2,"drawCalls":5,"liveBodies":5769,"maxLiveParticles":61017},
+    {"bodies":80,"particles":0,"vsync":true,"bodyScale":1,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.86,"stepsPerSecond":59.86,"frameMedianMs":2.55,"frameP95Ms":3.77,"physicsStepMs":1,"renderMs":0.4,"drawCalls":5,"liveBodies":120.5,"maxLiveParticles":53033},
+    {"bodies":80,"particles":10000,"vsync":true,"bodyScale":1,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.83,"stepsPerSecond":59.83,"frameMedianMs":3.2,"frameP95Ms":4,"physicsStepMs":1.05,"renderMs":0.4,"drawCalls":5,"liveBodies":172,"maxLiveParticles":43745},
+    {"bodies":80,"particles":50000,"vsync":true,"bodyScale":1,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.76,"stepsPerSecond":59.76,"frameMedianMs":4,"frameP95Ms":5.43,"physicsStepMs":1.2,"renderMs":0.4,"drawCalls":5,"liveBodies":160.5,"maxLiveParticles":64481},
+    {"bodies":500,"particles":0,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.89,"stepsPerSecond":59.89,"frameMedianMs":2.4,"frameP95Ms":4.12,"physicsStepMs":1.2,"renderMs":0.7,"drawCalls":5,"liveBodies":750.5,"maxLiveParticles":11698},
+    {"bodies":500,"particles":10000,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.93,"stepsPerSecond":59.93,"frameMedianMs":2.3,"frameP95Ms":3.76,"physicsStepMs":1,"renderMs":0.7,"drawCalls":5,"liveBodies":543,"maxLiveParticles":13452},
+    {"bodies":500,"particles":50000,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.9,"stepsPerSecond":59.9,"frameMedianMs":4.25,"frameP95Ms":6.09,"physicsStepMs":1.2,"renderMs":0.7,"drawCalls":5,"liveBodies":649,"maxLiveParticles":52407},
+    {"bodies":1000,"particles":0,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.72,"stepsPerSecond":59.72,"frameMedianMs":3.95,"frameP95Ms":6.86,"physicsStepMs":2.5,"renderMs":0.6,"drawCalls":5,"liveBodies":1437,"maxLiveParticles":15584},
+    {"bodies":1000,"particles":10000,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.72,"stepsPerSecond":59.72,"frameMedianMs":4.6,"frameP95Ms":6.6,"physicsStepMs":2.9,"renderMs":0.6,"drawCalls":5,"liveBodies":1622.5,"maxLiveParticles":18292},
+    {"bodies":1000,"particles":50000,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":59.79,"stepsPerSecond":59.79,"frameMedianMs":5.55,"frameP95Ms":8.25,"physicsStepMs":2.4,"renderMs":0.7,"drawCalls":5,"liveBodies":1417.5,"maxLiveParticles":57523},
+    {"bodies":2000,"particles":0,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":57.22,"stepsPerSecond":57.22,"frameMedianMs":9.25,"frameP95Ms":20.25,"physicsStepMs":6.85,"renderMs":1,"drawCalls":5,"liveBodies":3034,"maxLiveParticles":25576},
+    {"bodies":2000,"particles":10000,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":58.24,"stepsPerSecond":58.24,"frameMedianMs":10,"frameP95Ms":18.19,"physicsStepMs":8.2,"renderMs":0.8,"drawCalls":5,"liveBodies":3393,"maxLiveParticles":25481},
+    {"bodies":2000,"particles":50000,"vsync":true,"bodyScale":0.2,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":58.37,"stepsPerSecond":58.37,"frameMedianMs":11.9,"frameP95Ms":17.76,"physicsStepMs":8.4,"renderMs":0.8,"drawCalls":5,"liveBodies":3846.5,"maxLiveParticles":60752},
+    {"bodies":4000,"particles":0,"vsync":true,"bodyScale":0.16069805194805195,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":39.67,"stepsPerSecond":39.67,"frameMedianMs":24.25,"frameP95Ms":34.78,"physicsStepMs":20.2,"renderMs":1.3,"drawCalls":5,"liveBodies":6878,"maxLiveParticles":42579},
+    {"bodies":4000,"particles":10000,"vsync":true,"bodyScale":0.16069805194805195,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":38.68,"stepsPerSecond":38.68,"frameMedianMs":24.9,"frameP95Ms":34.13,"physicsStepMs":20.8,"renderMs":1.45,"drawCalls":5,"liveBodies":6720.5,"maxLiveParticles":43798},
+    {"bodies":4000,"particles":50000,"vsync":true,"bodyScale":0.16069805194805195,"valid":true,"validRuns":3,"timeouts":0,"zeroStepRuns":0,"errorRuns":0,"spawnMismatchRuns":0,"fps":39.18,"stepsPerSecond":39.18,"frameMedianMs":24.35,"frameP95Ms":33.99,"physicsStepMs":19.35,"renderMs":1.3,"drawCalls":5,"liveBodies":6793,"maxLiveParticles":61559}
+  ]
+}
