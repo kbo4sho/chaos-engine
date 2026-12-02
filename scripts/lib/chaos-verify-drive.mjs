@@ -1037,6 +1037,7 @@ async function driveNativeSandbox(page) {
 }
 
 const journeys = {
+  'world-renderer': driveNativeSandbox,
   'spawn-objects': driveNativeSandbox,
   'chaos-actions': driveNativeSandbox,
   'gravity': driveNativeSandbox,
@@ -1292,7 +1293,8 @@ const browser = await launch({
   headless: 'new',
   userDataDir,
   args: [
-    '--disable-gpu',
+    '--enable-gpu',
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
     '--disable-background-networking',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost',
     '--disable-dev-shm-usage',

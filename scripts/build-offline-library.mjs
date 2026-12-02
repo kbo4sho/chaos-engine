@@ -12,6 +12,7 @@ export async function offlineLibrary(root, benchVersion) {
     'vendor/matter-0.20.0.min.js',
     'engine/physics.js',
     'engine/particles.js',
+    'engine/webgl2-renderer.js',
     'vendor/rapier-0.19.3.js',
     'vendor/RAPIER-LICENSE',
     'vendor/MATTER-LICENSE',

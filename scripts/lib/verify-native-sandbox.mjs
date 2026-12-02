@@ -167,6 +167,9 @@ async function controls(page, api) {
   const client = await page.createCDPSession();
   try {
     await client.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: api.outDir });
+    await page.click('#btn-pause');
+    await page.waitForFunction(() => paused);
+    const [ball] = await motion(page);
     await page.click('#btn-screenshot');
     let snapshot;
     const deadline = Date.now() + 5000;
@@ -177,13 +180,77 @@ async function controls(page, api) {
     const png = snapshot ? await fs.readFile(path.join(api.outDir, snapshot)) : null;
     api.record('snap-downloads-png', png?.subarray(0, 8).toString('hex') === '89504e470d0a1a0a',
       { filename: snapshot, bytes: png?.length });
+    if (png) {
+      const pixels = await page.evaluate(async (encoded, ball) => {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], {type:'image/png'}));
+        const image = document.createElement('canvas');
+        image.width = bitmap.width;
+        image.height = bitmap.height;
+        const ctx = image.getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        const inkAt = (x, y, radius) => {
+          const data = ctx.getImageData(Math.round(x-radius), Math.round(y-radius), radius*2, radius*2).data;
+          let bright = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (Math.max(data[i], data[i+1], data[i+2]) > 90) bright++;
+          }
+          return bright;
+        };
+        const scale = image.width / document.querySelector('#game').width;
+        return {body:inkAt(ball.x*scale, ball.y*scale, Math.ceil(44*scale)),
+          overlay:inkAt(image.width/2, image.height/2-10, 55)};
+      }, png.toString('base64'), ball);
+      api.record('snap-contains-body-and-pause-label', pixels.body > 20 && pixels.overlay > 50, pixels);
+    }
   } finally {
     await client.detach();
   }
 }
 
+async function renderer(page, api) {
+  await page.setViewport({ width: 390, height: 664, deviceScaleFactor: 2 });
+  await tap(page);
+  await waitCount(page, 1);
+  const observed = () => page.evaluate(() => {
+    const layer = document.querySelector('.world-layer');
+    const rect = document.querySelector('#game').getBoundingClientRect();
+    return { ...window.__chaosRenderStats, objects: Number(document.querySelector('#obj-count').textContent),
+      width: layer?.width, expectedWidth: Math.round(rect.width * devicePixelRatio) };
+  });
+  const initial = await observed();
+  api.record('instanced-world-at-device-resolution', initial.renderer === 'webgl2' &&
+    initial.drawCalls > 0 && initial.drawCalls < 10 && initial.width === initial.expectedWidth, initial);
+  await api.shot(page, '01-gpu.png');
+  // Simulate the browser losing its device. The player continues to place
+  // objects and recovery must display the same live physics world.
+  await page.evaluate(() => {
+    window.lossProbe = document.querySelector('.world-layer').getContext('webgl2').getExtension('WEBGL_lose_context');
+    window.lossProbe.loseContext();
+  });
+  await page.waitForFunction(() => window.__chaosRenderStats.renderer === 'canvas');
+  await tap(page, .68, .35);
+  await waitCount(page, 2);
+  const lost = await observed();
+  api.record('spawn-through-context-loss', lost.objects === 2 && lost.renderer === 'canvas', lost);
+  await api.shot(page, '02-canvas-during-loss.png');
+  await page.evaluate(() => window.lossProbe.restoreContext());
+  await page.waitForFunction(() => window.__chaosRenderStats.renderer === 'webgl2' && window.__chaosRenderStats.instances > 0);
+  const restored = await observed();
+  api.record('restore-live-world', restored.objects === 2 && restored.drawCalls < 10, restored);
+  await api.shot(page, '03-restored.png');
+  await page.goto(api.url + '?renderer=canvas');
+  await page.waitForFunction(() => engine.ready);
+  await tap(page);
+  await waitCount(page, 1);
+  const forced = await observed();
+  api.record('canvas-override', forced.renderer === 'canvas' && forced.width === undefined, forced);
+  await api.shot(page, '04-forced-canvas.png');
+}
+
 export const nativeSandboxJourneys = {
-  'spawn-objects': spawn, 'chaos-actions': chaos, gravity, 'sandbox-controls': controls
+  'world-renderer': renderer, 'spawn-objects': spawn, 'chaos-actions': chaos, gravity, 'sandbox-controls': controls
 };
 
 export async function verifyNativeSandbox(page, journey, api) {
@@ -191,6 +258,7 @@ export async function verifyNativeSandbox(page, journey, api) {
   await page.waitForFunction(() => window.ChaosEngine && engine.ready);
   await nativeSandboxJourneys[journey](page, api);
   const state = await page.evaluate(() => ({
+    renderer: window.__chaosRenderStats,
     count: document.querySelector('#obj-count').textContent,
     feedback: document.querySelector('#save-feedback').textContent,
     gravity: document.querySelector('#planet-name').textContent,

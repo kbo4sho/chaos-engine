@@ -225,6 +225,9 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
       new URL(sandbox.url()).pathname === new URL(host.url).pathname,
       sandbox.url(),
     );
+    await sandbox.waitForFunction(() => window.__chaosRenderStats?.drawCalls > 0);
+    const renderer = await sandbox.evaluate(() => window.__chaosRenderStats);
+    record('offline-world-uses-cached-webgl-renderer', renderer.renderer === 'webgl2' && renderer.drawCalls < 10, renderer);
     await sandbox.close();
     await offline.click('#generate');
     await offline.waitForFunction(() => location.hash.startsWith('#press-'));

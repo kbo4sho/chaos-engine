@@ -31,6 +31,7 @@ function gamePath(path) {
       'vendor/matter-0.20.0.min.js',
       'engine/physics.js',
       'engine/particles.js',
+      'engine/webgl2-renderer.js',
       'vendor/rapier-0.19.3.js',
       'vendor/RAPIER-LICENSE',
     ].includes(path) || /^one-part-missing\/(?:[a-z0-9-]+\/)*[a-z0-9-]+\.(?:html|js|css)$/.test(path)

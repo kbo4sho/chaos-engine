@@ -78,7 +78,7 @@ Harness: **puppeteer-core** + system Chrome (`/usr/bin/google-chrome` on Linux, 
 
 Drive a mapped feature only after doctor passes. Also drive `ui-layout` on every change. `example-scenes-mobile` emulates Playwright-style `KnownDevices['iPhone 13']` (`hasTouch: true`) and `KnownDevices['Pixel 5']`, then uses `page.tap` / `touchscreen.tap` only.
 
-Optional puzzle-course probes enable their documented feature flags through the puzzle page URL before using its real course shortcut. The offline-workshop probe uses a local loopback proxy on port 3011 to disconnect the origin and verify the cached Rapier runtime.
+Optional puzzle-course probes enable their documented feature flags through the puzzle page URL before using its real course shortcut. The offline-workshop probe uses a local loopback proxy on port 3011 to disconnect the origin and verify the cached Rapier runtime and WebGL2 world renderer.
 
 Use the real selectors from this repo:
 
@@ -156,10 +156,11 @@ All helpers are executable. Invoke them from the repo root.
 | `./scripts/verify-chaos-engine launch --origin main` | Isolated main snapshot on 13004 |
 | `./scripts/verify-chaos-engine doctor` | Read-only health + build identity |
 | `./scripts/verify-chaos-engine drive save-load` | Browser journey for [features/save-load.md](../../features/save-load.md) |
+| `./scripts/verify-chaos-engine drive world-renderer` | [World renderer](features/world-renderer.md), DPR, continued play through context loss, restoration and forced Canvas |
 | `./scripts/verify-chaos-engine drive spawn-objects` | Tap Ball, drag to launch Block and read motion |
 | `./scripts/verify-chaos-engine drive chaos-actions` | Explode a populated scene, rain objects and pause/resume |
 | `./scripts/verify-chaos-engine drive gravity` | Check all planets and measure Moon and Earth fall rates |
-| `./scripts/verify-chaos-engine drive sandbox-controls` | Clear, load/end a hosted lesson and download SNAP |
+| `./scripts/verify-chaos-engine drive sandbox-controls` | Clear, load/end a hosted lesson and verify the world and HUD pixels in the SNAP download |
 | `./scripts/verify-chaos-engine drive example-scenes` | Browser journey for [features/example-scenes.md](../../features/example-scenes.md) |
 | `./scripts/verify-chaos-engine drive example-scenes-mobile` | iPhone 13 + Pixel 5 tap journey for [features/example-scenes-mobile.md](../../features/example-scenes-mobile.md) |
 | `./scripts/verify-chaos-engine drive puzzle-campaign` | [Full campaign](features/puzzle-campaign.md), all 520 repairs, chapter progress, rail orientation and portable replay |

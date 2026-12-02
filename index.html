@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <script src="engine/physics.js"></script>
 <script src="engine/particles.js"></script>
+<script src="engine/webgl2-renderer.js"></script>
 <script src="save-codec.js"></script>
 <script src="examples/chaos-examples.js"></script>
 <style>
@@ -106,6 +107,8 @@ canvas#game {
   background:#080c10;
   touch-action:none;
 }
+.world-layer { position:absolute; inset:0; margin:auto; pointer-events:none; }
+canvas#game.world-overlay { position:relative; background:transparent; }
 #resize-feedback {
   position:absolute; top:14px; left:50%; z-index:3;
   transform:translate(-50%, -8px) scale(0.9);
@@ -1370,6 +1373,9 @@ const CHAOS_SHORTCUTS = {
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const wrap = document.getElementById('canvas-wrap');
+const worldRenderer = globalThis.ChaosWorldRenderer?.create(canvas, location.search);
+window.__chaosRenderStats = worldRenderer?.stats ?? {renderer:'canvas', drawCalls:0, instances:0, particles:0};
+window.addEventListener('pagehide', event => { if (!event.persisted) worldRenderer?.dispose(); });
 const objectCountDisplay = document.getElementById('obj-count');
 const saveConfirmDialog = document.getElementById('save-confirm');
 const saveFeedback = document.createElement('div');
@@ -1401,6 +1407,8 @@ function resize() {
     canvas.width = wrap.clientWidth;
     canvas.height = wrap.clientHeight;
   }
+  const fit = machineViewport ? Math.min(wrap.clientWidth / canvas.width, wrap.clientHeight / canvas.height) : 1;
+  worldRenderer?.resize(canvas.width, canvas.height, canvas.width * fit, canvas.height * fit, window.devicePixelRatio);
   rebuildWalls();
   initCollisionHeatmap();
 }
@@ -2241,6 +2249,10 @@ function drawCollisionHeatmap(dt) {
     }
   }
 
+  if (worldRenderer?.active) {
+    if (hasHeat) worldRenderer.uploadHeat(heatCols, heatRows, img.data);
+    return hasHeat;
+  }
   if (!hasHeat) {
     heatCtx.clearRect(0, 0, heatCols, heatRows);
     return;
@@ -4888,9 +4900,21 @@ document.getElementById('btn-clear').addEventListener('click', () => {
   startClearVortex(bodiesToClear);
 });
 
-document.getElementById('btn-screenshot').addEventListener('click', () => {
-  // Capture canvas as image
-  canvas.toBlob((blob) => {
+let snapshotRequested = false;
+document.getElementById('btn-screenshot').addEventListener('click', () => { snapshotRequested = true; });
+
+function downloadRenderedFrame() {
+  snapshotRequested = false;
+  let snapshot = canvas;
+  if (worldRenderer?.active) {
+    snapshot = document.createElement('canvas');
+    snapshot.width = worldRenderer.canvas.width;
+    snapshot.height = worldRenderer.canvas.height;
+    const paint = snapshot.getContext('2d');
+    paint.drawImage(worldRenderer.canvas, 0, 0);
+    paint.drawImage(canvas, 0, 0, snapshot.width, snapshot.height);
+  }
+  snapshot.toBlob((blob) => {
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
     const filename = `chaos-engine-${timestamp}.png`;
     
@@ -4934,7 +4958,7 @@ document.getElementById('btn-screenshot').addEventListener('click', () => {
   }, 'image/png');
   
   shakeIntensity = 6;
-});
+}
 
 const pauseBtn = document.getElementById('btn-pause');
 pauseBtn.addEventListener('click', () => {
@@ -15318,6 +15342,11 @@ Events.on(engine, 'collisionStart', (e) => {
     }
 
     const relVel = pair.impactSpeed ?? getRelativeVelocity(pair.bodyA, pair.bodyB);
+    if (relVel > 7 && worldRenderer?.active) {
+      const strength = Math.min(1, relVel / 22);
+      Body.markRenderHit(pair.bodyA, lastTime, strength);
+      Body.markRenderHit(pair.bodyB, lastTime, strength);
+    }
     if (relVel > 2) {
       // Spark particles at collision point
       const contact = pair.collision.supports && pair.collision.supports[0]
@@ -15423,7 +15452,7 @@ birthRingSprite.width = birthRingSprite.height = 96;
   paint.arc(48, 48, 37, 0, Math.PI * 2);
   paint.stroke();
 }
-function drawBody(b) {
+function drawBody(b, slot = -1, timestamp = 0) {
   const r = b.render || {};
   const type = r.type || 'default';
   const color = r.color || '#00ff41';
@@ -17048,8 +17077,10 @@ function drawBody(b) {
       break;
     }
     default: {
-      // Generic polygon
+      // A saved or hosted shape may carry a render type with no authored sprite.
       ctx.restore();
+      if (slot >= 0 && ChaosWorldRenderer.packBody(worldRenderer.scene, Engine.renderState(engine),
+        slot, engine.renderRecords[slot], timestamp, true)) return;
       ctx.save();
       const verts = b.vertices;
       if (verts && verts.length) {
@@ -17098,22 +17129,60 @@ function drawWalls() {
   }
 }
 
+function drawGPUConstraint(c, wrecking) {
+  const type = c.render?.type;
+  if (type === 'strut' || type === 'weld' || type === 'hinge') return false;
+  const batch = worldRenderer.scene;
+  const a = c.bodyA, b = c.bodyB;
+  const ca = Math.cos(a.angle), sa = Math.sin(a.angle), cb = Math.cos(b.angle), sb = Math.sin(b.angle);
+  const ax = a.position.x + c.pointA.x * ca - c.pointA.y * sa;
+  const ay = a.position.y + c.pointA.x * sa + c.pointA.y * ca;
+  const bx = b.position.x + c.pointB.x * cb - c.pointB.y * sb;
+  const by = b.position.y + c.pointB.x * sb + c.pointB.y * cb;
+  const dx = bx - ax, dy = by - ay, distance = Math.hypot(dx,dy) || 1;
+  if (type === 'spring' || type === 'web-attachment') {
+    const spring = type === 'spring';
+    const segments = spring ? 2 * Math.max(5, Math.min(14, Math.round(distance / 14))) :
+      Math.max(3, Math.min(8, Math.round(distance / 8)));
+    let x = ax, y = ay;
+    for (let j = 1; j <= segments; j++) {
+      const offset = j === segments ? 0 : (j % 2 ? 1 : -1) * (spring ? 8 : 4);
+      const xx = ax + dx * j / segments - dy / distance * offset;
+      const yy = ay + dy * j / segments + dx / distance * offset;
+      batch.line(x,y,xx,yy,spring ? 3 : 2,spring ? 0xb6ff4aff : 0xf58cffff);
+      x = xx; y = yy;
+    }
+    const endpoint = spring ? 0xffdd55ff : 0xbdfcffff;
+    batch.put(ax,ay,4,4,0,ChaosWorldRenderer.RING,endpoint,1,2,.3);
+    batch.put(bx,by,4,4,0,ChaosWorldRenderer.RING,endpoint,1,2,.3);
+  } else if (wrecking || type === 'chain-link-constraint') {
+    const links = Math.max(3, Math.floor(distance / 12));
+    for (let j = 0; j < links; j++) {
+      batch.put(ax+dx*j/links,ay+dy*j/links,3,3,0,ChaosWorldRenderer.RING,
+        wrecking ? 0x888888ff : 0x99ccffff,1,2,0);
+    }
+  } else batch.line(ax,ay,bx,by,1,0x0abdc688);
+  return true;
+}
 function drawConstraints() {
   const constraints = Composite.allConstraints(world);
-  // Check which constraints are wrecking ball chains
-  const wreckingChains = new Set(wreckingBalls.map(wb => wb.chain));
-  constraints.forEach(c => {
-    if (c.render?.type === 'machine-axle' || c.render?.type === 'machine-guide') { machineRigRenderer?.(ctx, c); return; }
-    if (!c.bodyA || !c.bodyB) return;
-    if (c.render?.type === 'machine-rig' || c.render?.type === 'machine-transmission') { machineRigRenderer?.(ctx, c); return; }
-    if (c.render?.type === 'flipper-pin') return;
-    if (c.render?.type === 'breaklink') return; // Draw strain and weak seam above the parts.
-    if (c.render?.type === 'clutch') return; // Custom friction plates and connecting shaft.
-    if (c.render?.type === 'latch') return; // Custom contact seam and catch indicator.
-    if (c.render?.type === 'rack') return; // Custom pinion, teeth and transmission shaft.
-    if (c.render?.type === 'torsion') return; // Draw the wound coil and its shafts above the parts.
-    if (c.render?.type === 'damper') return; // Draw the telescoping shock absorber above the parts.
-    if (c.render?.type === 'pulley') return; // Draw both routed cable legs and the fixed wheel.
+  if (!constraints.length) return;
+  for (let k = 0; k < constraints.length; k++) {
+    const c = constraints[k];
+    if (c.render?.type === 'machine-axle' || c.render?.type === 'machine-guide') { machineRigRenderer?.(ctx, c); continue; }
+    if (!c.bodyA || !c.bodyB) continue;
+    if (c.render?.type === 'machine-rig' || c.render?.type === 'machine-transmission') { machineRigRenderer?.(ctx, c); continue; }
+    if (c.render?.type === 'flipper-pin') continue;
+    if (c.render?.type === 'breaklink') continue; // Draw strain and weak seam above the parts.
+    if (c.render?.type === 'clutch') continue; // Custom friction plates and connecting shaft.
+    if (c.render?.type === 'latch') continue; // Custom contact seam and catch indicator.
+    if (c.render?.type === 'rack') continue; // Custom pinion, teeth and transmission shaft.
+    if (c.render?.type === 'torsion') continue; // Draw the wound coil and its shafts above the parts.
+    if (c.render?.type === 'damper') continue; // Draw the telescoping shock absorber above the parts.
+    if (c.render?.type === 'pulley') continue; // Draw both routed cable legs and the fixed wheel.
+    let wrecking = false;
+    for (let j = 0; j < wreckingBalls.length; j++) if (wreckingBalls[j].chain === c) wrecking = true;
+    if (worldRenderer?.active && drawGPUConstraint(c, wrecking)) continue;
     const pA = Vector.add(c.bodyA.position, Vector.rotate(c.pointA, c.bodyA.angle));
     const pB = Vector.add(c.bodyB.position, Vector.rotate(c.pointB, c.bodyB.angle));
     if (c.render?.type === 'web-attachment') {
@@ -17283,7 +17352,7 @@ function drawConstraints() {
         ctx.stroke();
       });
       ctx.restore();
-    } else if (wreckingChains.has(c) || c.render?.type === 'chain-link-constraint') {
+    } else if (wrecking || c.render?.type === 'chain-link-constraint') {
       // Draw chain links
       const dx = pB.x - pA.x, dy = pB.y - pA.y;
       const dist = Math.sqrt(dx*dx + dy*dy);
@@ -17308,7 +17377,7 @@ function drawConstraints() {
       ctx.lineWidth = 1;
       ctx.stroke();
     }
-  });
+  }
 }
 
 function drawSlingshot() {
@@ -17373,6 +17442,18 @@ function drawRopes() {
     const dx = bx - ax, dy = by - ay;
     const dist = Math.sqrt(dx*dx + dy*dy);
     const segs = Math.max(6, Math.floor(dist / 15));
+    if (worldRenderer?.active) {
+      const batch = worldRenderer.effects;
+      let x = ax, y = ay;
+      for (let i = 1; i <= segs; i++) {
+        const t = i / segs, xx = ax + dx*t, yy = ay + dy*t + Math.sin(t*Math.PI)*dist*.08;
+        batch.line(x,y,xx,yy,3,0xab792dff);
+        x = xx; y = yy;
+      }
+      batch.put(ax,ay,4,4,0,ChaosWorldRenderer.RING,0x8b6914ff,1,1,1);
+      batch.put(bx,by,4,4,0,ChaosWorldRenderer.RING,0x8b6914ff,1,1,1);
+      continue;
+    }
     // Draw sagging rope segments
     ctx.strokeStyle = '#8B6914';
     ctx.lineWidth = 3;
@@ -17461,9 +17542,14 @@ function drawRipples(dt) {
     const r = ripples[i];
     r.r += (r.maxR - r.r) * 0.22;
     r.alpha -= dt * 1.8;
-    if (r.alpha <= 0.01) { ripples.splice(i, 1); continue; }
+    if (r.alpha <= 0.01) { ripples[i] = ripples[ripples.length - 1]; ripples.pop(); continue; }
 
     const progress = Math.min(r.r / r.maxR, 1);
+    if (worldRenderer?.active) {
+      const rgba = ChaosParticles.rgba[ChaosParticles.colorIndex(r.color)];
+      worldRenderer.scene.put(r.x,r.y,r.r,r.r,0,ChaosWorldRenderer.RING,rgba,r.alpha,2.5-progress*1.8,0);
+      continue;
+    }
     ctx.globalAlpha = r.alpha;
     ctx.strokeStyle = r.color;
     ctx.lineWidth = Math.max(0.5, 2.5 - progress * 1.8);
@@ -17477,12 +17563,18 @@ function drawRipples(dt) {
   ctx.globalAlpha = 1;
 }
 
-function drawExplosions(dt) {
+function drawExplosions(dt, birthGain = 1) {
   for (let i = explosions.length - 1; i >= 0; i--) {
     const ex = explosions[i];
     ex.r += (ex.maxR - ex.r) * 0.15;
     ex.alpha -= dt * 2;
-    if (ex.alpha <= 0) { explosions.splice(i, 1); continue; }
+    if (ex.alpha <= 0) { explosions[i] = explosions[explosions.length - 1]; explosions.pop(); continue; }
+    if (worldRenderer?.active) {
+      worldRenderer.effects.put(ex.x,ex.y,ex.r,ex.r,0,ChaosWorldRenderer.RING,
+        ex.isBirthRing ? 0xffffffff : 0xff5328ff,ex.alpha*.7*(ex.isBirthRing ? birthGain : 1),ex.isBirthRing ? 2 : 3,ex.isBirthRing ? 0 : .44);
+      if (ex.isBirthRing) ex.alpha -= dt * 1.5;
+      continue;
+    }
     if (ex.isBirthRing) {
       // White expanding ring for spawn effect
       ctx.globalAlpha = ex.alpha * 0.7;
@@ -20562,39 +20654,7 @@ function updateMotionTrails(allBodies) {
   }
 }
 
-function loop(timestamp) {
-  requestAnimationFrame(loop);
-  if (!engine.ready || saveConfirmDialog.open) {
-    lastTime = timestamp;
-    gameAccumulator = 0;
-    return;
-  }
-  const elapsed = Math.max(0, Math.min(timestamp - lastTime, 50));
-  const dt = elapsed / 1000;
-  lastTime = timestamp;
-  // Keep a fixed tick and drop overdue ticks when drawing falls behind.
-  gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 2 - 1);
-  if (gameAccumulator + 0.000001 >= Matter.STEP_MS) {
-    gameAccumulator -= Matter.STEP_MS;
-    tickSandbox(timestamp);
-    if (!paused) updateMotionTrails(Composite.allBodies(world));
-  }
-
-  const allBodies = Composite.allBodies(world);
-  let objectCount = 0;
-  for (const body of allBodies) if (!body.isStatic || body.isAnchored) objectCount++;
-  if (objectCount !== renderedObjectCount) {
-    renderedObjectCount = objectCount;
-    objectCountDisplay.textContent = objectCount;
-  }
-  updateSpawnPopAnimations(timestamp);
-  particles.update(dt);
-  trails.update(dt);
-
-  // ── RENDER ──
-  ctx.save();
-  ctx.translate(shakeOffset.x, shakeOffset.y);
-
+function drawCanvasBackdrop(allBodies, timestamp, dt, trailStride) {
   // Clear
   ctx.fillStyle = '#080c10';
   ctx.fillRect(-10, -10, canvas.width+20, canvas.height+20);
@@ -20645,11 +20705,9 @@ function loop(timestamp) {
   // Walls
   drawWalls();
 
-  // Constraints (car axles)
   drawConstraints();
 
   // Pre-rasterized radial glows avoid building a gradient for every moving part.
-  const trailStride = Math.ceil(allBodies.length / TRAIL_BODY_BUDGET);
   for (const body of allBodies) {
     if (body.isStatic || body.speed <= 5 || body.id % trailStride !== 0) continue;
     const intensity = Math.min((body.speed - 5) / 15, 1);
@@ -20661,6 +20719,80 @@ function loop(timestamp) {
     ctx.drawImage(sprite, body.position.x - radius, body.position.y - radius, radius * 2, radius * 2);
   }
   ctx.globalAlpha = 1;
+
+}
+
+function queueWorldDetails(timestamp, stride) {
+  const batch = worldRenderer.scene, states = Engine.renderState(engine);
+  for (let i = 0; i < states.count; i++) {
+    const record = engine.renderRecords[i], b = record.body, trail = record.trail;
+    if (b.label === 'wall') {
+      batch.put(states.x[i],states.y[i],states.halfX[i],states.halfY[i],states.angle[i],
+        ChaosWorldRenderer.SOLID,0x0abdc644,1,2,0);
+      continue;
+    }
+    for (let j = 0; j < trail.length - 1; j++) {
+      const f = 1 - j / trail.length;
+      const a = (trail.head - j + TRAIL_LENGTH) % TRAIL_LENGTH, z = (a + TRAIL_LENGTH - 1) % TRAIL_LENGTH;
+      batch.line(trail.x[a],trail.y[a],trail.x[z],trail.y[z],Math.max(1,f*4),states.color[i],f*.55);
+    }
+    if (b.isStatic || b.speed <= 5 || b.id % stride !== 0) continue;
+    const intensity = Math.min((b.speed - 5) / 15, 1);
+    const r = (b.render.radius || b.render.size || b.render.outerR || 20) * (b.resizeScale || 1) *
+      (1.5 + intensity*1.5) * (.8 + Math.sin(timestamp / 100 + b.id) * .2);
+    batch.put(states.x[i],states.y[i],r,r,0,ChaosWorldRenderer.HALO,
+      intensity > .65 ? 0xff5500ff : 0xffd800ff,.12+intensity*.32,0,0);
+  }
+  if (walls.length) {
+    const y = walls[0].position.y - 20;
+    for (let x = 0; x < canvas.width; x += 12) batch.line(x,y,x+8,y,2,0x0abdc6ff);
+  }
+}
+
+function loop(timestamp) {
+  requestAnimationFrame(loop);
+  if (!engine.ready || saveConfirmDialog.open) {
+    lastTime = timestamp;
+    gameAccumulator = 0;
+    return;
+  }
+  const elapsed = Math.max(0, Math.min(timestamp - lastTime, 50));
+  const dt = elapsed / 1000;
+  lastTime = timestamp;
+  // Keep a fixed tick and drop overdue ticks when drawing falls behind.
+  gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 2 - 1);
+  if (gameAccumulator + 0.000001 >= Matter.STEP_MS) {
+    gameAccumulator -= Matter.STEP_MS;
+    tickSandbox(timestamp);
+    if (!paused) updateMotionTrails(Composite.allBodies(world));
+  }
+
+  const allBodies = Composite.allBodies(world);
+  let objectCount = 0;
+  for (const body of allBodies) if (!body.isStatic || body.isAnchored) objectCount++;
+  if (objectCount !== renderedObjectCount) {
+    renderedObjectCount = objectCount;
+    objectCountDisplay.textContent = objectCount;
+  }
+  updateSpawnPopAnimations(timestamp);
+  particles.update(dt);
+  trails.update(dt);
+
+  // ── RENDER ──
+  ctx.save();
+  ctx.translate(shakeOffset.x, shakeOffset.y);
+
+  const gpu = worldRenderer?.active;
+  const trailStride = Math.ceil(allBodies.length / TRAIL_BODY_BUDGET);
+  if (gpu) {
+    ctx.clearRect(-shakeOffset.x, -shakeOffset.y, canvas.width, canvas.height);
+    const hot = drawCollisionHeatmap(dt);
+    worldRenderer.begin(shakeOffset.x, shakeOffset.y, hot, chromaticAberration);
+    drawRipples(dt);
+    worldRenderer.drawPool(trails);
+    queueWorldDetails(timestamp, trailStride);
+    drawConstraints();
+  } else drawCanvasBackdrop(allBodies, timestamp, dt, trailStride);
 
   // Magnet field lines
   magnets.forEach(mag => {
@@ -20692,10 +20824,16 @@ function loop(timestamp) {
   drawDominoRunPreview();
   drawElevatorTracks(timestamp);
   drawTripwires(timestamp);
-  allBodies.forEach(b => {
-    if (b.label === 'wall') return;
-    drawBody(b);
-  });
+  if (gpu) {
+    const states = Engine.renderState(engine);
+    for (let i = 0; i < states.count; i++) {
+      const record = engine.renderRecords[i], b = record.body;
+      if (b.label !== 'wall' && !ChaosWorldRenderer.packBody(worldRenderer.scene, states, i, record, timestamp)) drawBody(b, i, timestamp);
+    }
+    worldRenderer.draw(worldRenderer.scene);
+  } else {
+    for (const b of allBodies) if (b.label !== 'wall') drawBody(b);
+  }
   drawAnchorMarkers(timestamp);
   drawMotorMarkers(timestamp);
   drawAlchemyMarkers(timestamp);
@@ -20748,8 +20886,10 @@ function loop(timestamp) {
 
   // Effects
   drawRopes();
-  drawExplosions(dt);
-  drawParticles();
+  // Thousands of coincident white spawn rings would hide the moving bodies.
+  const birthGain = Math.sqrt(Math.min(1, 16 / Math.max(1, explosions.length)));
+  drawExplosions(dt, birthGain);
+  if (!gpu) drawParticles();
   drawSlingshot();
   drawDrawing();
   // Black hole visual
@@ -21080,19 +21220,32 @@ function loop(timestamp) {
 
   // Lightning bolts between nearby fast objects
   {
-    const dynBodies = allBodies.filter(b => !b.isStatic);
-    for (let i = 0; i < dynBodies.length; i++) {
-      const a = dynBodies[i];
+    // Sample visual arcs in crowds. Checking every fast pair is quadratic.
+    const arcStride = Math.max(1, Math.ceil(allBodies.length / 160));
+    for (let i = 0; i < allBodies.length; i += arcStride) {
+      const a = allBodies[i];
+      if (a.isStatic) continue;
       const sa = Math.sqrt(a.velocity.x*a.velocity.x + a.velocity.y*a.velocity.y);
       if (sa < 6) continue;
-      for (let j = i+1; j < dynBodies.length; j++) {
-        const b = dynBodies[j];
+      for (let j = i+1; j < allBodies.length; j += arcStride) {
+        const b = allBodies[j];
+        if (b.isStatic) continue;
         const sb = Math.sqrt(b.velocity.x*b.velocity.x + b.velocity.y*b.velocity.y);
         if (sb < 6) continue;
         const ddx = a.position.x - b.position.x;
         const ddy = a.position.y - b.position.y;
         const dist = Math.sqrt(ddx*ddx + ddy*ddy);
         if (dist < 120 && dist > 10 && Math.random() < 0.3) {
+          if (gpu) {
+            let x = a.position.x, y = a.position.y;
+            for (let k = 1; k <= 5; k++) {
+              const xx = a.position.x - ddx*k/5 + (k===5 ? 0 : (Math.random()-.5)*20);
+              const yy = a.position.y - ddy*k/5 + (k===5 ? 0 : (Math.random()-.5)*20);
+              worldRenderer.effects.line(x,y,xx,yy,1.8,0x87d6ffcf);
+              x=xx; y=yy;
+            }
+            continue;
+          }
           // Draw jagged lightning bolt
           ctx.beginPath();
           ctx.moveTo(a.position.x, a.position.y);
@@ -21159,6 +21312,10 @@ function loop(timestamp) {
       const ty = body.position.y - body.velocity.y * (i * 0.3) + (Math.random() - 0.5) * 6;
       const progress = i / trailLength;
       const size = (3 + Math.random() * 5) * (1 - progress);
+      if (gpu) {
+        worldRenderer.effects.put(tx,ty,size,size,0,ChaosWorldRenderer.HALO,0xff8100ff,intensity*(1-progress),0,0);
+        continue;
+      }
       ctx.globalAlpha = intensity * (1 - progress) * 0.8;
       ctx.beginPath();
       ctx.arc(tx, ty, size, 0, Math.PI * 2);
@@ -21168,6 +21325,11 @@ function loop(timestamp) {
   }
   ctx.globalAlpha = 1;
 
+  if (gpu) {
+    worldRenderer.draw(worldRenderer.effects);
+    worldRenderer.drawPool(particles, birthGain);
+  }
+  window.__chaosRenderStats.particles = particles.length;
   // Chromatic aberration (RGB split) on big impacts
   if (chromaticAberration > 0.5 && canvas.width > 0 && canvas.height > 0) {
     if (allBodies.length < Matter.CROWD_SIZE) {
@@ -21431,6 +21593,7 @@ function loop(timestamp) {
     ctx.textAlign = 'left';
   }
 
+  if (snapshotRequested) downloadRenderedFrame();
   ctx.restore();
 }
 

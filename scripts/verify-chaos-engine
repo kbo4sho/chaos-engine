@@ -13,6 +13,7 @@ Usage: ./scripts/verify-chaos-engine <command> [options]
   launch [--origin branch|main]   Start an isolated Chaos Engine instance
   doctor                          Read-only check of the launched instance
   drive save-load                 Drive the save/load journey in Chrome
+  drive world-renderer            Spawn through context loss, recovery and forced Canvas
   drive spawn-objects             Select, tap to drop, and launch objects
   drive chaos-actions             Apply EXPLODE and RAIN, then pause and resume
   drive gravity                   Select the planets and measure fall rates
@@ -120,7 +121,7 @@ cmd_launch() {
       git -C "$REPO_ROOT" show main:examples/chaos-examples.js > "$snapshot/examples/chaos-examples.js"
     fi
     local asset
-    for asset in vendor one-part-missing one-part-missing.html; do
+    for asset in vendor flags.js one-part-missing one-part-missing.html; do
       if git -C "$REPO_ROOT" cat-file -e "main:$asset" 2>/dev/null; then
         git -C "$REPO_ROOT" archive main "$asset" | tar -x -C "$snapshot"
       fi
@@ -284,7 +285,7 @@ cmd_doctor() {
 cmd_drive() {
   local journey="${1:-}"
   if [[ -z "$journey" ]]; then
-    echo "usage: ./scripts/verify-chaos-engine drive save-load|spawn-objects|chaos-actions|gravity|sandbox-controls|example-scenes|example-scenes-mobile|ui-layout|dino|car-rocket|one-part-missing|puzzle-campaign|tool-course|clockwork-course|tool-lessons|tool-press|rigging-course|paired-repairs|attempt-film|drive-course|work-orders|puzzle-library|sorting-course|prediction-lab|design-bench|flight-course|repair-coach|operator-room|assembly-course|field-course|test-bay|grand-relays|fault-desk|spare-study|phone-bench|friend-races|discovery|replay-clips|double-exposures|shutter-sheets|offline-races|match-cards|path-reader|experiment-exchange|unfinished-repairs|tool-notebook|qualification-course|phone-startup|repair-transfer|pair-training|machine-diagram|offline-workshop|compound-designer|drawing-exchange|release-trials|repair-celebration" >&2
+    echo "usage: ./scripts/verify-chaos-engine drive save-load|world-renderer|spawn-objects|chaos-actions|gravity|sandbox-controls|example-scenes|example-scenes-mobile|ui-layout|dino|car-rocket|one-part-missing|puzzle-campaign|tool-course|clockwork-course|tool-lessons|tool-press|rigging-course|paired-repairs|attempt-film|drive-course|work-orders|puzzle-library|sorting-course|prediction-lab|design-bench|flight-course|repair-coach|operator-room|assembly-course|field-course|test-bay|grand-relays|fault-desk|spare-study|phone-bench|friend-races|discovery|replay-clips|double-exposures|shutter-sheets|offline-races|match-cards|path-reader|experiment-exchange|unfinished-repairs|tool-notebook|qualification-course|phone-startup|repair-transfer|pair-training|machine-diagram|offline-workshop|compound-designer|drawing-exchange|release-trials|repair-celebration" >&2
     exit 2
   fi
   cmd_doctor

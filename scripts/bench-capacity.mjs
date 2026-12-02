@@ -138,6 +138,7 @@ function installBench({ loop, spawnToolAt, randomExplosion, canvas, Body, Compos
               const frameMs = performance.now() - start;
               samples.push({
                 intervalMs: timestamp - lastTimestamp, frameMs, physicsMs: physics, renderMs: render,
+                drawCalls: window.__chaosRenderStats?.drawCalls ?? null,
                 physicsSteps: stepsBefore === null ? 1 : steps() - stepsBefore,
                 nonRenderJSMS: Math.max(0, frameMs - physics - render - refillMs)
               });
@@ -160,6 +161,7 @@ function installBench({ loop, spawnToolAt, randomExplosion, canvas, Body, Compos
             }
             const totalSteps = steps();
             resolve({
+              renderer: window.__chaosRenderStats?.renderer ?? 'canvas',
               samples, elapsedMs: timestamp - firstTimestamp, simulated, awake, outsideArena, motion,
               physicsSteps: totalSteps === null ? frames : totalSteps - initialSteps,
               minLiveParticles, maxLiveParticles, endParticles: particleCount(),
@@ -273,6 +275,9 @@ function summarize(samples, scenario) {
       .map(frame => frame.physicsMs / frame.physicsSteps), 0.5)),
     physicsMSPerStep: medianOf(sample => sample.physicsSteps > 0
       ? sample.samples.reduce((sum, frame) => sum + frame.physicsMs, 0) / sample.physicsSteps : NaN),
+    drawCallsMedian: medianOf(sample => quantile(sample.samples.map(frame => frame.drawCalls).filter(Number.isFinite), 0.5)),
+    drawCallsMax: complete.length && complete[0].samples[0].drawCalls !== null
+      ? Math.max(...complete.flatMap(sample => sample.samples.map(frame => frame.drawCalls))) : null,
     renderMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.renderMs), 0.5)),
     nonRenderJSMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.nonRenderJSMS), 0.5))
   };
@@ -327,7 +332,7 @@ async function main(options) {
       measuredAt: new Date().toISOString(), cpu: cpus()[0]?.model, seed, viewport, gpu: {}, scenarios: []
     };
     if (options.build === 'head') {
-      const files = ['engine/physics.js', 'engine/particles.js', 'vendor/rapier-0.19.3.js',
+      const files = ['engine/physics.js', 'engine/particles.js', 'engine/webgl2-renderer.js', 'vendor/rapier-0.19.3.js',
         'one-part-missing/sandbox.js', 'one-part-missing/sandbox-shutters.js', 'flags.js'];
       report.runtimeSHA256 = {};
       for (const file of files) {

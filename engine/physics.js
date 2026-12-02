@@ -365,6 +365,11 @@ globalThis.ChaosPhysics = (() => {
   }
 
   const Body = {
+    markRenderHit(body, time, strength) {
+      const record = records.get(body);
+      record.hitTime = time;
+      record.hitStrength = strength;
+    },
     trail(body) { return records.get(body).trail; },
     _nextNonCollidingGroupId: -1,
     _nextCollidingGroupId: 1,
