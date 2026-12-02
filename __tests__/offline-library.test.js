@@ -25,6 +25,10 @@ it('publishes a reproducible offline edition of the game, all station files and 
       'one-part-missing/control-room/index.html',
       'vendor/VT323-OFL.txt',
       'vendor/MATTER-LICENSE',
+      'vendor/RAPIER-LICENSE',
+      'vendor/rapier-0.19.3.js',
+      'engine/physics.js',
+      'engine/particles.js',
     ]),
   );
   expect(

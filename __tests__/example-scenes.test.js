@@ -1,13 +1,12 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { installSandboxPhysics, releaseSandboxOnClose } from './helpers/rapier-sandbox.js';
 
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const codec = fs.readFileSync(new URL('../save-codec.js', import.meta.url), 'utf8');
 const examples = fs.readFileSync(new URL('../examples/chaos-examples.js', import.meta.url), 'utf8');
-const matter = fs.readFileSync(createRequire(import.meta.url).resolve('matter-js'), 'utf8');
 const liveHarnesses = [];
 
 function gameHarness(stored = {}, size = { width: 1024, height: 600 }) {
@@ -16,9 +15,12 @@ function gameHarness(stored = {}, size = { width: 1024, height: 600 }) {
   virtualConsole.on('jsdomError', error => errors.push(error));
   const dom = new JSDOM(html, { url:'http://localhost', runScripts:'outside-only', virtualConsole });
   const { window } = dom;
-  window.eval(matter);
+  installSandboxPhysics(window);
   const gradient = { addColorStop() {} };
-  const context = new Proxy({}, { get:(_, key) => key.startsWith('create') ? () => gradient : () => {} });
+  const context = new Proxy({}, { get:(_, key) => {
+    if (key === 'createImageData') return (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+    return key.startsWith('create') ? () => gradient : () => {};
+  } });
   window.HTMLCanvasElement.prototype.getContext = () => context;
   Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get:() => size.width });
   Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { get:() => size.height });
@@ -39,6 +41,7 @@ function gameHarness(stored = {}, size = { width: 1024, height: 600 }) {
   window.eval(codec);
   window.eval(script + '\nwindow.__runGame = code => eval(code);');
   const run = code => window.__runGame(code);
+  releaseSandboxOnClose(window, run);
   const click = id => window.document.getElementById(id).click();
   const feedback = () => window.document.getElementById('save-feedback').textContent;
   const api = { window, run, click, feedback, errors };

@@ -28,11 +28,11 @@ Preconditions:
 - **Tap to place.** Click `#game` at one point (mousedown and mouseup on the same coordinates). `#obj-count` increases by at least one.
 - **Proof.** Screenshot the canvas with the CHAOS ENGINE title and a non-zero `OBJ` count. Record `#obj-count` in `page-state.json`.
 
-There is no dedicated `drive spawn-objects` helper yet. A later run can extend `scripts/lib/chaos-verify-drive.mjs`. Until then, drive these handles with the same Chrome recipe used by `drive save-load`, and do not skip the tap.
+Run `./scripts/verify-chaos-engine drive spawn-objects`. The journey checks a Ball tap and a Block drag on the canvas, including the resulting position, velocity, and object count.
 
 ## Gotchas
 
 - A drag longer than a tap is a slingshot, not a stationary spawn. Use a click, not a swipe, when you need a still object.
-- `#obj-count` counts dynamic bodies, not every Matter body (walls are excluded).
+- `#obj-count` counts dynamic bodies and anchored objects. It excludes walls.
 - Some tools (eraser, grab, draw, snip) do not spawn. Assert spawn only for placement tools.
 - `loadLesson` and CLEAR remove what you just placed. Prove spawn before those actions, or prove it again after.

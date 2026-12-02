@@ -6,6 +6,7 @@ Chaos actions are one-shot or toggle events on the chaos bar that disturb the cu
 
 - `chaos-explode` fires `#btn-explode` and disturbs existing bodies.
 - `chaos-rain` fires `#btn-rain` and schedules falling objects.
+- `chaos-freeze` holds existing bodies, then restores their motion.
 - `chaos-pause` toggles `#btn-pause` so the world stops or resumes.
 - `chaos-clear-safe` leaves SAVE / LOAD / CLEAR / PAUSE in the safe group at the right of the bar.
 
@@ -26,7 +27,7 @@ Preconditions:
 - **Pause.** Click `#btn-pause`. The button state / world no longer advances until you click again.
 - **Proof.** Screenshot before and after the action. Record `#obj-count` both times.
 
-There is no dedicated `drive chaos-actions` helper yet. Use the same Chrome recipe and these ids. Do not call internal `schedulePhysicsAction` to fake rain.
+Run `./scripts/verify-chaos-engine drive chaos-actions`. The journey proves an explosion changes body motion, Rain creates objects, Pause stops simulation time until Play, and Freeze immobilizes and thaws the same body.
 
 ## Gotchas
 

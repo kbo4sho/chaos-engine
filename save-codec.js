@@ -1,4 +1,4 @@
-// Matter bodies contain cycles (parts, parents and vertices). Keep object identity
+// Sandbox bodies contain cycles (parts, parents and vertices). Keep object identity
 // across the world and tool registries, including Map keys and Set members.
 globalThis.ChaosSaveCodec = Object.freeze({
   // Detect damaged payloads before decoding or changing the live game.

@@ -121,7 +121,7 @@ export async function portableFile(machine, replay = null, challenge = null) {
     shell.querySelector('title').textContent = machine.title + ' · One Part Missing';
     return new Blob(['<!doctype html>\n', shell.outerHTML], { type: 'text/html;charset=utf-8' });
   }
-  const [shell, css, engine, license, fontLicense, font, ...sources] = await Promise.all([
+  const [shell, css, engine, license, fontLicense, font, flags, ...sources] = await Promise.all([
     readAsset('index.html'),
     readAsset('bench.css'),
     readAsset('../vendor/matter-0.20.0.min.js'),
@@ -131,6 +131,7 @@ export async function portableFile(machine, replay = null, challenge = null) {
       if (!response.ok) throw new Error('Font unavailable');
       return response.arrayBuffer();
     }),
+    readAsset('../flags.js'),
     ...modules.map((name) => readAsset(name + '.js')),
   ]);
   const doc = new DOMParser().parseFromString(shell, 'text/html');
@@ -144,17 +145,17 @@ export async function portableFile(machine, replay = null, challenge = null) {
   const physics = doc.querySelector('script[src*="matter-"]');
   physics.removeAttribute('src');
   physics.textContent = engine + '\n/*\n' + license + '\n*/';
-  const entry = doc.querySelector('script[type=module]');
-  const imports = {};
+  const entry = doc.querySelector('script[type=module][src]');
+  for (const script of doc.querySelectorAll('script[type=module]:not([src])')) script.remove();
+  const dataModule = source => 'data:text/javascript;base64,' + base64(new TextEncoder().encode(source));
+  const imports = { 'missing/flags': dataModule(flags) };
   modules.forEach((name, i) => {
     // Data modules have no directory for relative imports. Give our own
     // module specifiers stable names in a standard HTML import map.
-    const source = sources[i].replace(
-      /(\b(?:from\s+|import\(\s*)['"])\.\/([\w-]+)\.js(['"])/g,
-      '$1missing/$2$3',
-    );
-    imports['missing/' + name] =
-      'data:text/javascript;base64,' + base64(new TextEncoder().encode(source));
+    const source = sources[i]
+      .replace(/(\b(?:from\s+|import\(\s*)['"])\.\/([\w-]+)\.js(['"])/g, '$1missing/$2$3')
+      .replace(/(\bfrom\s+['"])\.\.\/flags\.js(['"])/g, '$1missing/flags$2');
+    imports['missing/' + name] = dataModule(source);
   });
   const importMap = doc.createElement('script');
   importMap.type = 'importmap';

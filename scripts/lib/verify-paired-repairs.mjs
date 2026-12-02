@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -39,6 +40,7 @@ export async function verifyPairs(home, { url, record, shot, outDir }) {
   const first = pairCourse[0],
     last = pairCourse.at(-1),
     [a, b] = fittings(first, certify(M, first)[0]);
+  await enableWorkshopFlags(p, 'course-pair');
   await p.tap('#map-link');
   await p.tap('#course-index summary');
   await p.tap('#pair-entry');

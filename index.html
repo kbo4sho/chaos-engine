@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>CHAOS ENGINE</title>
 <link rel="icon" href="data:,">
-<script src="vendor/matter-0.20.0.min.js"></script>
+<script src="engine/physics.js"></script>
+<script src="engine/particles.js"></script>
 <script src="save-codec.js"></script>
 <script src="examples/chaos-examples.js"></script>
 <style>
@@ -1318,10 +1319,12 @@ canvas#game {
 
 <script>
 // ═══════════════════════════════════════════════
-//  CHAOS ENGINE — Matter.js 2D Physics Sandbox
+//  CHAOS ENGINE — Rapier2D physics sandbox
 // ═══════════════════════════════════════════════
 
-const { Engine, World, Bodies, Body, Composite, Events, Mouse, Vector, Constraint } = Matter;
+// Existing tools and version 1 save graphs share these compatibility names.
+const Matter = ChaosPhysics;
+const { Engine, Bodies, Body, Composite, Events, Vector, Constraint } = Matter;
 
 const TOOL_SHORTCUTS = {
   '1': 'ball',
@@ -1367,6 +1370,8 @@ const CHAOS_SHORTCUTS = {
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const wrap = document.getElementById('canvas-wrap');
+const objectCountDisplay = document.getElementById('obj-count');
+const saveConfirmDialog = document.getElementById('save-confirm');
 const saveFeedback = document.createElement('div');
 saveFeedback.id = 'save-feedback';
 saveFeedback.setAttribute('role', 'status');
@@ -1417,7 +1422,7 @@ let drawMode = false;
 let drawPoints = [];
 let slingStart = null;
 let slingCurrent = null;
-let particles = [];
+const particles = new ChaosParticles.ParticlePool();
 let explosions = [];
 let ripples = [];
 let rocketBodies = [];
@@ -1432,7 +1437,7 @@ let blackHolePos = { x: 0, y: 0 };
 let blackHoleAlpha = 0;
 let antiGravActive = false;
 let antiGravTimer = 0;
-let trails = []; // object afterimage trails
+const trails = new ChaosParticles.ParticlePool(); // afterimages draw beneath the bodies
 let timeWarpActive = false;
 let timeWarpTimer = 0;
 let portals = []; // array of {x, y, color, partner} — max 2, linked pair
@@ -1487,6 +1492,7 @@ let heatGrid = [];
 let heatCols = 0;
 let heatRows = 0;
 let heatCanvas = null;
+let heatImage = null;
 let heatCtx = null;
 
 // Target Practice
@@ -1695,7 +1701,9 @@ let pendingPhysicsActions = []; // Serializable delayed rain and collision work
 let shatterDebounce = new Set(); // prevent double-shattering same body
 
 // Per-body speed trails (line-based)
-const bodyTrails = new Map(); // body.id -> [{x, y}]
+const TRAIL_LENGTH = 12;
+const TRAIL_BODY_BUDGET = 900;
+const fireTrailColors = Array.from({ length: 32 }, (_, i) => 'rgb(255,' + Math.round(200 * (1 - i / 31)) + ',0)');
 
 // Spawn pop animation
 const SPAWN_POP_MS = 150;
@@ -1720,16 +1728,16 @@ function markSpawnPop(target, now = performance.now()) {
 }
 
 function updateSpawnPopAnimations(now = performance.now()) {
-  Composite.allBodies(world).forEach(b => {
-    if (b.spawnTime == null) return;
+  for (const b of Composite.allBodies(world)) {
+    if (b.spawnTime == null) continue;
     const elapsed = now - b.spawnTime;
     if (elapsed >= SPAWN_POP_MS) {
       b.spawnScale = 1;
       delete b.spawnTime;
-      return;
+      continue;
     }
     b.spawnScale = getSpawnPopScale(elapsed);
-  });
+  }
 }
 
 // ── AUDIO ──
@@ -1821,6 +1829,7 @@ function playSound(freq, dur, type='square', vol=0.12) {
   } catch(e) {}
 }
 
+const impactHaptic = [10];
 let lastHapticTime = -Infinity;
 function haptic(pattern) {
   try {
@@ -1894,7 +1903,11 @@ function playSqueak() {
   playSound(PENTATONIC_IMPACT_SCALE[12], 0.15, 'sine', 0.15);
   setTimeout(() => playSound(PENTATONIC_IMPACT_SCALE[14], 0.1, 'sine', 0.1), 50);
 }
-function playSpawn() { playSound(800, 0.1, 'square', 0.06); }
+let lastSpawnSound = -Infinity;
+function playSpawn() {
+  const now = performance.now();
+  if (now - lastSpawnSound < 24) return;
+  lastSpawnSound = now; playSound(800, 0.1, 'square', 0.06); }
 function playWhoosh(power) {
   // Whoosh sound scaled to slingshot power (power range: 0-25)
   // Sweep from low freq upward with volume and duration scaled to power
@@ -1947,7 +1960,7 @@ function playImpactSound(materialA, materialB, intensity) {
   if (vol < 0.02) return; // Too quiet to play
   
   // Detect material collision type
-  const materials = [materialA, materialB].sort().join('-');
+  const materials = materialA + '-' + materialB;
   
   // Metal impacts - high, sharp clangs
   if (materials.includes('metal')) {
@@ -1997,16 +2010,10 @@ function celebrateDestructionLevel(level) {
   for (let i = 0; i < 40; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 3 + Math.random() * 8;
-    particles.push({
-      x: burstX,
-      y: burstY,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 3,
-      life: 0.8 + Math.random() * 0.6,
-      color: burstColors[Math.floor(Math.random() * burstColors.length)],
-      size: 2 + Math.random() * 4,
-      isConfetti: true
-    });
+    particles.emit(
+      burstX, burstY, Math.cos(angle) * speed, Math.sin(angle) * speed - 3,
+      0.8 + Math.random() * 0.6, burstColors[Math.floor(Math.random() * burstColors.length)], 2 + Math.random() * 4, ChaosParticles.CONFETTI
+    );
   }
   destructionLevelBanner = {
     text: 'LEVEL UP: ' + DESTRUCTION_LEVEL_NAMES[level],
@@ -2041,15 +2048,10 @@ function registerImpactCombo(relVel, x, y) {
   for (let c = 0; c < extraCount; c++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 2.5 + Math.random() * 4;
-    particles.push({
-      x, y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 2.5,
-      life: 0.7 + Math.random() * 0.6,
-      color: comboColors[Math.floor(Math.random() * comboColors.length)],
-      size: 2 + Math.random() * 3,
-      isConfetti: true
-    });
+    particles.emit(
+      x, y, Math.cos(angle) * speed, Math.sin(angle) * speed - 2.5,
+      0.7 + Math.random() * 0.6, comboColors[Math.floor(Math.random() * comboColors.length)], 2 + Math.random() * 3, ChaosParticles.CONFETTI
+    );
   }
 
   if (COMBO_MILESTONES.includes(comboCount)) {
@@ -2082,29 +2084,17 @@ function popBalloon(balloonBody, popPower = BALLOON_POP_REL_VELOCITY) {
   for (let i = 0; i < BALLOON_POP_BURST_PARTICLES; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 2 + Math.random() * (4 + powerBoost * 0.35);
-    particles.push({
-      x: bx, y: by,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 0.8,
-      life: 0.55 + Math.random() * 0.45,
-      color,
-      size: 2 + Math.random() * 4,
-      isConfetti: true
-    });
+    particles.emit(
+      bx, by, Math.cos(angle) * speed, Math.sin(angle) * speed - 0.8,
+      0.55 + Math.random() * 0.45, color, 2 + Math.random() * 4, ChaosParticles.CONFETTI
+    );
   }
 
   for (let i = 0; i < BALLOON_POP_STRING_PARTICLES; i++) {
-    particles.push({
-      x: bx + (Math.random() - 0.5) * 12,
-      y: by + 10,
-      vx: (Math.random() - 0.5) * 1.4,
-      vy: 1 + Math.random() * 2,
-      life: 0.8 + Math.random() * 0.6,
-      color: '#cccccc',
-      size: 2 + Math.random(),
-      spin: Math.random() * Math.PI * 2,
-      isBalloonString: true
-    });
+    particles.emit(
+      bx + (Math.random() - 0.5) * 12, by + 10, (Math.random() - 0.5) * 1.4, 1 + Math.random() * 2,
+      0.8 + Math.random() * 0.6, '#cccccc', 2 + Math.random(), ChaosParticles.STRING, Math.random() * Math.PI * 2
+    );
   }
 
   explosions.push({ x: bx, y: by, r: 0, maxR: 34, alpha: 0.45 });
@@ -2137,7 +2127,7 @@ function popBalloon(balloonBody, popPower = BALLOON_POP_REL_VELOCITY) {
   });
 
   Composite.remove(world, balloonBody);
-  bodyTrails.delete(balloonBody.id);
+
   shatterDebounce.delete(balloonBody.id);
   portalCooldowns.delete(balloonBody.id);
   megaBounceOriginal.delete(balloonBody.id);
@@ -2179,6 +2169,7 @@ function initCollisionHeatmap() {
   }
   heatCanvas.width = heatCols;
   heatCanvas.height = heatRows;
+  heatImage = heatCtx.createImageData(heatCols, heatRows);
 }
 
 function resetCollisionHeatmap() {
@@ -2207,9 +2198,10 @@ function recordCollisionHeat(x, y, intensity) {
 }
 
 function drawCollisionHeatmap(dt) {
-  if (!heatCtx || !heatCanvas || !heatGrid.length || heatCols <= 0 || heatRows <= 0) return;
+  if (!heatCtx || !heatCanvas || !heatImage || !heatGrid.length || heatCols <= 0 || heatRows <= 0) return;
   const decay = Math.pow(HEAT_DECAY_PER_FRAME, dt * 60);
-  const img = heatCtx.createImageData(heatCols, heatRows);
+  const img = heatImage;
+  img.data?.fill(0);
   let hasHeat = false;
 
   for (let row = 0; row < heatRows; row++) {
@@ -3418,11 +3410,10 @@ function spawnObject(x, y, vx=0, vy=0) {
     const spawnY = body.position ? body.position.y : y;
     for (let bf = 0; bf < 8; bf++) {
       const angle = (Math.PI * 2 * bf) / 8;
-      particles.push({
-        x: spawnX, y: spawnY,
-        vx: Math.cos(angle) * 3, vy: Math.sin(angle) * 3 - 1,
-        size: 3, life: 0.4, color: '#ffffff', isBirthFlash: true
-      });
+      particles.emit(
+        spawnX, spawnY, Math.cos(angle) * 3, Math.sin(angle) * 3 - 1,
+        0.4, '#ffffff', 3, ChaosParticles.FLASH
+      );
     }
     // Expanding ring stored in explosions array
     explosions.push({ x: spawnX, y: spawnY, r: 5, maxR: 50, alpha: 0.8, isBirthRing: true });
@@ -3471,14 +3462,10 @@ function connectChainLink(link) {
     const mx = (link.position.x + target.position.x) / 2;
     const my = (link.position.y + target.position.y) / 2;
     for (let i = 0; i < 4; i++) {
-      particles.push({
-        x: mx, y: my,
-        vx: (Math.random()-0.5)*3,
-        vy: (Math.random()-0.5)*3,
-        size: 2,
-        life: 0.25,
-        color: '#99ccff'
-      });
+      particles.emit(
+        mx, my, (Math.random()-0.5)*3, (Math.random()-0.5)*3,
+        0.25, '#99ccff', 2
+      );
     }
   }
   if (madeConnections > 0) playSound(900, 0.06, 'square', 0.05);
@@ -4019,13 +4006,10 @@ function explodeBomb(bomb) {
   for (let i = 0; i < 30; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 2 + Math.random() * 6;
-    particles.push({
-      x: pos.x, y: pos.y,
-      vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-      life: 0.5 + Math.random()*0.5,
-      color: ['#ff3333','#ff6600','#ffaa00','#ff0000'][Math.floor(Math.random()*4)],
-      size: 2 + Math.random()*4
-    });
+    particles.emit(
+      pos.x, pos.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+      0.5 + Math.random()*0.5, ['#ff3333','#ff6600','#ffaa00','#ff0000'][Math.floor(Math.random()*4)], 2 + Math.random()*4
+    );
   }
 
   // Apply force to nearby bodies
@@ -4079,12 +4063,10 @@ function shatterBlock(b) {
   for (let i = 0; i < 18; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 2 + Math.random() * 6;
-    particles.push({
-      x: pos.x, y: pos.y,
-      vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-      life: 0.4 + Math.random()*0.5,
-      color, size: 2 + Math.random()*4
-    });
+    particles.emit(
+      pos.x, pos.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+      0.4 + Math.random()*0.5, color, 2 + Math.random()*4
+    );
   }
 
   // Create 4-6 fragments
@@ -4138,13 +4120,10 @@ function placePortal(x, y) {
   for (let i = 0; i < 15; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 2 + Math.random() * 4;
-    particles.push({
-      x, y,
-      vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-      life: 0.5 + Math.random()*0.5,
-      color: portalColors[idx],
-      size: 2 + Math.random()*3
-    });
+    particles.emit(
+      x, y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+      0.5 + Math.random()*0.5, portalColors[idx], 2 + Math.random()*3
+    );
   }
 }
 
@@ -4159,13 +4138,10 @@ function randomExplosion() {
   for (let i = 0; i < 40; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 3 + Math.random() * 8;
-    particles.push({
-      x, y,
-      vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-      life: 0.5 + Math.random()*0.8,
-      color: ['#ff3333','#ff6600','#ffaa00','#ffffff','#00ff41'][Math.floor(Math.random()*5)],
-      size: 2 + Math.random()*5
-    });
+    particles.emit(
+      x, y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+      0.5 + Math.random()*0.8, ['#ff3333','#ff6600','#ffaa00','#ffffff','#00ff41'][Math.floor(Math.random()*5)], 2 + Math.random()*5
+    );
   }
 
   const allBodies = Composite.allBodies(world);
@@ -4239,15 +4215,10 @@ document.getElementById('btn-antigrav').addEventListener('click', () => {
   playSound(1600, 0.4, 'sine', 0.06);
   // Upward burst particles
   for (let i = 0; i < 30; i++) {
-    particles.push({
-      x: Math.random() * canvas.width,
-      y: canvas.height,
-      vx: (Math.random()-0.5)*2,
-      vy: -(3 + Math.random()*5),
-      life: 1 + Math.random()*1,
-      color: ['#0abdc6','#00ff41','#cc00ff','#ffffff'][Math.floor(Math.random()*4)],
-      size: 2 + Math.random()*3
-    });
+    particles.emit(
+      Math.random() * canvas.width, canvas.height, (Math.random()-0.5)*2, -(3 + Math.random()*5),
+      1 + Math.random()*1, ['#0abdc6','#00ff41','#cc00ff','#ffffff'][Math.floor(Math.random()*4)], 2 + Math.random()*3
+    );
   }
 });
 
@@ -4260,15 +4231,10 @@ document.getElementById('btn-timewarp').addEventListener('click', () => {
   shakeIntensity = 5;
   // Dramatic entry particles
   for (let i = 0; i < 20; i++) {
-    particles.push({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      vx: (Math.random()-0.5)*2,
-      vy: (Math.random()-0.5)*2,
-      life: 1.5 + Math.random(),
-      color: ['#cc00ff','#9900ff','#6600cc','#ff00ff'][Math.floor(Math.random()*4)],
-      size: 1 + Math.random()*3
-    });
+    particles.emit(
+      Math.random() * canvas.width, Math.random() * canvas.height, (Math.random()-0.5)*2, (Math.random()-0.5)*2,
+      1.5 + Math.random(), ['#cc00ff','#9900ff','#6600cc','#ff00ff'][Math.floor(Math.random()*4)], 1 + Math.random()*3
+    );
   }
 });
 
@@ -4325,14 +4291,10 @@ document.getElementById('btn-megabounce').addEventListener('click', () => {
   playSound(700, 0.15, 'square', 0.06);
   // Green burst particles
   for (let i = 0; i < 25; i++) {
-    particles.push({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      vx: (Math.random()-0.5)*4, vy: -(2 + Math.random()*4),
-      life: 0.8 + Math.random()*0.5,
-      color: ['#00ff41','#33ff77','#00ccaa'][Math.floor(Math.random()*3)],
-      size: 2 + Math.random()*3
-    });
+    particles.emit(
+      Math.random() * canvas.width, Math.random() * canvas.height, (Math.random()-0.5)*4, -(2 + Math.random()*4),
+      0.8 + Math.random()*0.5, ['#00ff41','#33ff77','#00ccaa'][Math.floor(Math.random()*3)], 2 + Math.random()*3
+    );
   }
 });
 
@@ -4351,12 +4313,10 @@ document.getElementById('btn-vortex').addEventListener('click', () => {
   for (let i = 0; i < 20; i++) {
     const angle = Math.random() * Math.PI * 2;
     const dist = 30 + Math.random() * 60;
-    particles.push({
-      x: vortexCenter.x + Math.cos(angle)*dist,
-      y: vortexCenter.y + Math.sin(angle)*dist,
-      vx: Math.cos(angle+Math.PI/2)*3, vy: Math.sin(angle+Math.PI/2)*3,
-      life: 1, color: '#ff00ff', size: 2 + Math.random()*3
-    });
+    particles.emit(
+      vortexCenter.x + Math.cos(angle)*dist, vortexCenter.y + Math.sin(angle)*dist, Math.cos(angle+Math.PI/2)*3, Math.sin(angle+Math.PI/2)*3,
+      1, '#ff00ff', 2 + Math.random()*3
+    );
   }
 });
 
@@ -4382,7 +4342,7 @@ document.getElementById('btn-freeze').addEventListener('click', () => {
     frozenVelocities.set(b.id, { vx: b.velocity.x, vy: b.velocity.y, av: b.angularVelocity });
     Body.setVelocity(b, { x: 0, y: 0 });
     Body.setAngularVelocity(b, 0);
-    b.isStatic = true;
+    Body.setStatic(b, true);
     b._wasFrozen = true;
   });
   shakeIntensity = 8;
@@ -4390,14 +4350,10 @@ document.getElementById('btn-freeze').addEventListener('click', () => {
   playSound(1500, 0.2, 'square', 0.06);
   // Ice crystal particles
   for (let i = 0; i < 40; i++) {
-    particles.push({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      vx: (Math.random()-0.5)*3, vy: -(1 + Math.random()*2),
-      life: 1 + Math.random()*1,
-      color: ['#00ddff','#aaeeff','#ffffff','#66ccff'][Math.floor(Math.random()*4)],
-      size: 2 + Math.random()*4
-    });
+    particles.emit(
+      Math.random() * canvas.width, Math.random() * canvas.height, (Math.random()-0.5)*3, -(1 + Math.random()*2),
+      1 + Math.random()*1, ['#00ddff','#aaeeff','#ffffff','#66ccff'][Math.floor(Math.random()*4)], 2 + Math.random()*4
+    );
   }
 });
 
@@ -4410,14 +4366,10 @@ document.getElementById('btn-popcorn').addEventListener('click', () => {
   playSound(700, 0.1, 'square', 0.06);
   // Butter-yellow burst
   for (let i = 0; i < 20; i++) {
-    particles.push({
-      x: Math.random() * canvas.width,
-      y: canvas.height,
-      vx: (Math.random()-0.5)*3, vy: -(4 + Math.random()*6),
-      life: 0.6 + Math.random()*0.6,
-      color: ['#ffdd00','#ffffff','#ff8800'][Math.floor(Math.random()*3)],
-      size: 2 + Math.random()*3
-    });
+    particles.emit(
+      Math.random() * canvas.width, canvas.height, (Math.random()-0.5)*3, -(4 + Math.random()*6),
+      0.6 + Math.random()*0.6, ['#ffdd00','#ffffff','#ff8800'][Math.floor(Math.random()*3)], 2 + Math.random()*3
+    );
   }
 });
 
@@ -4434,11 +4386,10 @@ document.getElementById('btn-shuffle').addEventListener('click', () => {
     // Disappear particles at old position
     for (let p = 0; p < 8; p++) {
       const angle = Math.random() * Math.PI * 2;
-      particles.push({
-        x: b.position.x, y: b.position.y,
-        vx: Math.cos(angle)*3, vy: Math.sin(angle)*3,
-        life: 0.4, color: '#ffaa00', size: 2 + Math.random()*3
-      });
+      particles.emit(
+        b.position.x, b.position.y, Math.cos(angle)*3, Math.sin(angle)*3,
+        0.4, '#ffaa00', 2 + Math.random()*3
+      );
     }
     Body.setPosition(b, positions[i]);
     Body.setVelocity(b, { x: (Math.random()-0.5)*6, y: (Math.random()-0.5)*6 });
@@ -4583,15 +4534,10 @@ function startClearVortex(bodiesToClear) {
   for (let i = 0; i < 18; i++) {
     const angle = (Math.PI * 2 * i) / 18;
     const dist = 35 + (i % 3) * 16;
-    particles.push({
-      x: cx + Math.cos(angle) * dist,
-      y: cy + Math.sin(angle) * dist,
-      vx: Math.cos(angle + Math.PI / 2) * 2.4,
-      vy: Math.sin(angle + Math.PI / 2) * 2.4,
-      life: 0.6,
-      color: ['#0abdc6','#00ff41','#ffffff'][i % 3],
-      size: 2 + (i % 3)
-    });
+    particles.emit(
+      cx + Math.cos(angle) * dist, cy + Math.sin(angle) * dist, Math.cos(angle + Math.PI / 2) * 2.4, Math.sin(angle + Math.PI / 2) * 2.4,
+      0.6, ['#0abdc6','#00ff41','#ffffff'][i % 3], 2 + (i % 3)
+    );
   }
 }
 
@@ -4627,15 +4573,10 @@ function updateClearVortex(timestamp) {
     for (let i = 0; i < 4; i++) {
       const angle = timestamp / 140 + i * Math.PI / 2;
       const dist = 24 + Math.random() * 70 * (1 - t * 0.35);
-      particles.push({
-        x: clearVortex.cx + Math.cos(angle) * dist,
-        y: clearVortex.cy + Math.sin(angle) * dist,
-        vx: Math.cos(angle + Math.PI / 2) * 2.1 - Math.cos(angle) * 1.2,
-        vy: Math.sin(angle + Math.PI / 2) * 2.1 - Math.sin(angle) * 1.2,
-        life: 0.35,
-        color: ['#0abdc6','#00ff41','#99ccff','#ffffff'][i],
-        size: 1 + Math.random() * 2
-      });
+      particles.emit(
+        clearVortex.cx + Math.cos(angle) * dist, clearVortex.cy + Math.sin(angle) * dist, Math.cos(angle + Math.PI / 2) * 2.1 - Math.cos(angle) * 1.2, Math.sin(angle + Math.PI / 2) * 2.1 - Math.sin(angle) * 1.2,
+        0.35, ['#0abdc6','#00ff41','#99ccff','#ffffff'][i], 1 + Math.random() * 2
+      );
     }
   }
 
@@ -4717,7 +4658,8 @@ function finishClear(playFeedback = true) {
   comboCount = 0;
   comboTimer = 0;
   comboFlash = 0;
-  particles = [];
+  particles.clear();
+  trails.clear();
   explosions = [];
   resetCollisionHeatmap();
   portals = [];
@@ -4909,7 +4851,7 @@ function finishClear(playFeedback = true) {
   clearTimeout(punchFeedbackTimer);
   document.getElementById('punch-feedback').classList.remove('active');
   document.getElementById('punch-feedback').textContent = '';
-  bodyTrails.clear();
+
   shatterDebounce.clear();
   if (oceanMode) {
     oceanMode = false;
@@ -5139,15 +5081,10 @@ function addErasePoof(b) {
   for (let i = 0; i < 16; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 2 + Math.random() * 4;
-    particles.push({
-      x: b.position.x + (Math.random()-0.5) * spread,
-      y: b.position.y + (Math.random()-0.5) * spread,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 0.7,
-      life: 0.28 + Math.random() * 0.28,
-      color,
-      size: 2 + Math.random() * 4
-    });
+    particles.emit(
+      b.position.x + (Math.random()-0.5) * spread, b.position.y + (Math.random()-0.5) * spread, Math.cos(angle) * speed, Math.sin(angle) * speed - 0.7,
+      0.28 + Math.random() * 0.28, color, 2 + Math.random() * 4
+    );
   }
 }
 
@@ -5250,7 +5187,7 @@ function eraseBodyAt(pos) {
     addErasePoof(b);
     removedBodyIds.add(b.id);
     Composite.remove(world, b);
-    bodyTrails.delete(b.id);
+
     shatterDebounce.delete(b.id);
     portalCooldowns.delete(b.id);
     megaBounceOriginal.delete(b.id);
@@ -5377,15 +5314,10 @@ function addAnchorBurst(body, anchored) {
   for (let i = 0; i < 12; i++) {
     const angle = (Math.PI * 2 * i) / 12;
     const speed = 1.5 + Math.random() * 2.5;
-    particles.push({
-      x: body.position.x,
-      y: body.position.y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      size: 2 + Math.random() * 2,
-      life: 0.3 + Math.random() * 0.2,
-      color
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.3 + Math.random() * 0.2, color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -5459,15 +5391,10 @@ function addResizeBurst(body, growing) {
   for (let i = 0; i < 14; i++) {
     const angle = (Math.PI * 2 * i) / 14;
     const speed = 1.8 + Math.random() * 2.8;
-    particles.push({
-      x: body.position.x + Math.cos(angle) * radius,
-      y: body.position.y + Math.sin(angle) * radius,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      size: 2 + Math.random() * 2,
-      life: 0.3 + Math.random() * 0.25,
-      color
-    });
+    particles.emit(
+      body.position.x + Math.cos(angle) * radius, body.position.y + Math.sin(angle) * radius, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.3 + Math.random() * 0.25, color, 2 + Math.random() * 2
+    );
   }
   explosions.push({
     x: body.position.x,
@@ -5599,15 +5526,10 @@ function addCloneBurst(source, clone) {
   const dy = clone.position.y - source.position.y;
   for (let i = 0; i < 18; i++) {
     const t = i / 17;
-    particles.push({
-      x: source.position.x + dx * t,
-      y: source.position.y + dy * t,
-      vx: (Math.random() - 0.5) * 2.5,
-      vy: -1 - Math.random() * 2,
-      size: 2 + Math.random() * 2,
-      life: 0.3 + Math.random() * 0.25,
-      color
-    });
+    particles.emit(
+      source.position.x + dx * t, source.position.y + dy * t, (Math.random() - 0.5) * 2.5, -1 - Math.random() * 2,
+      0.3 + Math.random() * 0.25, color, 2 + Math.random() * 2
+    );
   }
   explosions.push({ x: clone.position.x, y: clone.position.y, r: 5, maxR: 48, alpha: 0.75, isBirthRing: true });
 }
@@ -5693,15 +5615,10 @@ function addFissionBurst(position, color) {
   for (let i = 0; i < 22; i++) {
     const angle = Math.PI * 2 * i / 22;
     const speed = 2.2 + Math.random() * 4.2;
-    particles.push({
-      x: position.x,
-      y: position.y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      size: 2 + Math.random() * 3,
-      life: 0.3 + Math.random() * 0.3,
-      color: i % 3 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      position.x, position.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.3 + Math.random() * 0.3, i % 3 === 0 ? '#ffffff' : color, 2 + Math.random() * 3
+    );
   }
   explosions.push({ x:position.x, y:position.y, r:6, maxR:64, alpha:0.8, isBirthRing:true });
 }
@@ -5754,7 +5671,7 @@ function fissionBodyAt(pos) {
 
   Composite.remove(world, source, true);
   Composite.add(world, halves);
-  bodyTrails.delete(source.id);
+
   shatterDebounce.delete(source.id);
   portalCooldowns.delete(source.id);
   anchoredBodies.delete(source);
@@ -5851,15 +5768,10 @@ function addAlchemyBurst(body, mode) {
   for (let i = 0; i < 16; i++) {
     const angle = Math.PI * 2 * i / 16;
     const speed = 1.8 + Math.random() * 3.2;
-    particles.push({
-      x:body.position.x + Math.cos(angle) * radius * 0.45,
-      y:body.position.y + Math.sin(angle) * radius * 0.45,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed - 0.6,
-      size:2 + Math.random() * 2.5,
-      life:0.3 + Math.random() * 0.28,
-      color:i % 4 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      body.position.x + Math.cos(angle) * radius * 0.45, body.position.y + Math.sin(angle) * radius * 0.45, Math.cos(angle) * speed, Math.sin(angle) * speed - 0.6,
+      0.3 + Math.random() * 0.28, i % 4 === 0 ? '#ffffff' : color, 2 + Math.random() * 2.5
+    );
   }
   explosions.push({ x:body.position.x, y:body.position.y, r:5, maxR:radius * 1.35, alpha:0.65, isBirthRing:true });
 }
@@ -5965,7 +5877,7 @@ function hasStrutBetween(bodyA, bodyB) {
 }
 
 function pruneStruts() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   struts = struts.filter(strut => {
     const inWorld = Composite.get(world, strut.id, 'constraint');
     const hasBothEnds = liveBodies.has(strut.bodyA) && liveBodies.has(strut.bodyB);
@@ -5998,15 +5910,10 @@ function resetStrutSelection(silent = false) {
 function addStrutBurst(body, color) {
   for (let i = 0; i < 10; i++) {
     const angle = Math.PI * 2 * i / 10;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * (1.5 + Math.random() * 2.5),
-      vy:Math.sin(angle) * (1.5 + Math.random() * 2.5),
-      size:2 + Math.random() * 2,
-      life:0.25 + Math.random() * 0.25,
-      color
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * (1.5 + Math.random() * 2.5), Math.sin(angle) * (1.5 + Math.random() * 2.5),
+      0.25 + Math.random() * 0.25, color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -6105,7 +6012,7 @@ function hasHingeBetween(bodyA, bodyB) {
 }
 
 function pruneHinges() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   hinges = hinges.filter(hinge => {
     const inWorld = Composite.get(world, hinge.id, 'constraint');
     const hasBothEnds = liveBodies.has(hinge.bodyA) && liveBodies.has(hinge.bodyB);
@@ -6138,15 +6045,10 @@ function resetHingeSelection(silent = false) {
 function addHingeBurst(worldPoint, color) {
   for (let i = 0; i < 12; i++) {
     const angle = Math.PI * 2 * i / 12;
-    particles.push({
-      x:worldPoint.x,
-      y:worldPoint.y,
-      vx:Math.cos(angle) * (1.5 + Math.random() * 2.5),
-      vy:Math.sin(angle) * (1.5 + Math.random() * 2.5),
-      size:2 + Math.random() * 2,
-      life:0.25 + Math.random() * 0.25,
-      color
-    });
+    particles.emit(
+      worldPoint.x, worldPoint.y, Math.cos(angle) * (1.5 + Math.random() * 2.5), Math.sin(angle) * (1.5 + Math.random() * 2.5),
+      0.25 + Math.random() * 0.25, color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -6265,7 +6167,7 @@ function hasWeldBetween(bodyA, bodyB) {
 }
 
 function pruneWelds() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   welds = welds.filter(weld => {
     const inWorld = Composite.get(world, weld.constraint.id, 'constraint');
     const hasBothEnds = liveBodies.has(weld.bodyA) && liveBodies.has(weld.bodyB);
@@ -6290,15 +6192,10 @@ function addWeldBurst(point, color = '#ffb347') {
   for (let i = 0; i < 18; i++) {
     const angle = Math.PI * 2 * i / 18;
     const speed = 2 + Math.random() * 4.2;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:1.5 + Math.random() * 2.5,
-      life:0.22 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.22 + Math.random() * 0.28, i % 3 === 0 ? '#ffffff' : color, 1.5 + Math.random() * 2.5
+    );
   }
 }
 
@@ -6436,15 +6333,10 @@ function addTetherBurst(point, color = '#ff7ad9') {
   for (let i = 0; i < 14; i++) {
     const angle = Math.PI * 2 * i / 14;
     const speed = 1.4 + Math.random() * 2.8;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2,
-      life:0.28 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#65f7ff' : color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.28 + Math.random() * 0.28, i % 3 === 0 ? '#65f7ff' : color, 2 + Math.random() * 2
+    );
   }
   explosions.push({ x:point.x, y:point.y, r:4, maxR:42, alpha:0.7, isBirthRing:true });
 }
@@ -6514,7 +6406,7 @@ function tetherBodyAt(pos) {
 }
 
 function pruneTethers() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   tethers = tethers.filter(tether => {
     const inWorld = Composite.get(world, tether.constraint.id, 'constraint');
     if (inWorld && !liveBodies.has(tether.body)) Composite.remove(world, tether.constraint, true);
@@ -6561,7 +6453,7 @@ function hasSpringBetween(bodyA, bodyB) {
 }
 
 function pruneSprings() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   springs = springs.filter(spring => {
     const inWorld = Composite.get(world, spring.id, 'constraint');
     const hasBothEnds = liveBodies.has(spring.bodyA) && liveBodies.has(spring.bodyB);
@@ -6595,15 +6487,10 @@ function addSpringBurst(body, color) {
   for (let i = 0; i < 12; i++) {
     const angle = Math.PI * 2 * i / 12;
     const speed = 1.4 + Math.random() * 2.8;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2,
-      life:0.25 + Math.random() * 0.25,
-      color
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.25 + Math.random() * 0.25, color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -6722,15 +6609,10 @@ function addLaunchBurst(point, color, count = 12) {
   for (let i = 0; i < count; i++) {
     const angle = Math.PI * 2 * i / count;
     const speed = 1.5 + Math.random() * 3;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2,
-      life:0.25 + Math.random() * 0.3,
-      color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.25 + Math.random() * 0.3, color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -6833,15 +6715,10 @@ function addBlinkBurst(point, color, direction = 1) {
   for (let i = 0; i < 18; i++) {
     const angle = Math.PI * 2 * i / 18;
     const speed = 2 + Math.random() * 3.5;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed * direction,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2.5,
-      life:0.28 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed * direction, Math.sin(angle) * speed,
+      0.28 + Math.random() * 0.3, i % 3 === 0 ? '#ffffff' : color, 2 + Math.random() * 2.5
+    );
   }
   explosions.push({ x:point.x, y:point.y, r:4, maxR:54, alpha:0.8, isBirthRing:true });
 }
@@ -6954,15 +6831,10 @@ function addSquashBurst(body, mode) {
     const along = (Math.random() - 0.5) * 1.6;
     const direction = horizontal ? { x:side, y:along } : { x:along, y:side };
     const speed = 2 + Math.random() * 3.5;
-    particles.push({
-      x:body.position.x + (horizontal ? side * halfWidth : along * halfWidth * 0.35),
-      y:body.position.y + (horizontal ? along * halfHeight * 0.35 : side * halfHeight),
-      vx:direction.x * speed,
-      vy:direction.y * speed,
-      size:2 + Math.random() * 2.5,
-      life:0.28 + Math.random() * 0.28,
-      color:i % 4 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      body.position.x + (horizontal ? side * halfWidth : along * halfWidth * 0.35), body.position.y + (horizontal ? along * halfHeight * 0.35 : side * halfHeight), direction.x * speed, direction.y * speed,
+      0.28 + Math.random() * 0.28, i % 4 === 0 ? '#ffffff' : color, 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -7044,15 +6916,10 @@ function addFloatBurst(body, floating) {
   for (let i = 0; i < 14; i++) {
     const angle = Math.PI * 2 * i / 14;
     const speed = 1.2 + Math.random() * 2.4;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed + (floating ? -1.2 : 1.2),
-      size:2 + Math.random() * 2,
-      life:0.3 + Math.random() * 0.25,
-      color
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed, Math.sin(angle) * speed + (floating ? -1.2 : 1.2),
+      0.3 + Math.random() * 0.25, color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -7091,10 +6958,10 @@ function toggleFloatAt(pos) {
 }
 
 function applyFloatForces() {
-  Composite.allBodies(world).forEach(b => {
-    if (!b.isFloating || b.isStatic) return;
+  for (const b of Composite.allBodies(world)) {
+    if (!b.isFloating || b.isStatic) continue;
     Body.applyForce(b, b.position, getFloatCounterForce(b, engine.gravity, engine.gravity.scale));
-  });
+  }
 }
 
 function getPivotLocalPoint(body, worldPoint) {
@@ -7150,15 +7017,10 @@ function addPivotBurst(point, pinned) {
   for (let i = 0; i < 14; i++) {
     const angle = Math.PI * 2 * i / 14;
     const speed = 1.2 + Math.random() * 2.8;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2,
-      life:0.3 + Math.random() * 0.25,
-      color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.3 + Math.random() * 0.25, color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -7206,7 +7068,7 @@ function togglePivotAt(pos) {
 }
 
 function prunePivots() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   pivots = pivots.filter(pivot => {
     const inWorld = Composite.get(world, pivot.constraint.id, 'constraint');
     if (inWorld && !liveBodies.has(pivot.body)) Composite.remove(world, pivot.constraint, true);
@@ -7257,15 +7119,10 @@ function addReverseBurst(body, fromVelocity) {
   const speed = Math.max(2, Math.min(6, Math.hypot(fromVelocity.x, fromVelocity.y) * 0.6));
   for (let i = 0; i < 16; i++) {
     const angle = Math.PI * 2 * i / 16;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed - fromVelocity.x * 0.12,
-      vy:Math.sin(angle) * speed - fromVelocity.y * 0.12,
-      size:2 + Math.random() * 2,
-      life:0.3 + Math.random() * 0.25,
-      color:i % 2 ? '#ff6bff' : '#7df9ff'
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed - fromVelocity.x * 0.12, Math.sin(angle) * speed - fromVelocity.y * 0.12,
+      0.3 + Math.random() * 0.25, i % 2 ? '#ff6bff' : '#7df9ff', 2 + Math.random() * 2
+    );
   }
 }
 
@@ -7430,15 +7287,10 @@ function addBrakeBurst(body, fromVelocity) {
   const speed = Math.max(2, Math.min(7, Math.hypot(fromVelocity.x, fromVelocity.y) * 0.45));
   for (let i = 0; i < 20; i++) {
     const angle = Math.PI * 2 * i / 20;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed * 0.55 - fromVelocity.x * 0.1,
-      vy:Math.sin(angle) * speed * 0.55 - fromVelocity.y * 0.1,
-      size:2 + Math.random() * 2.5,
-      life:0.28 + Math.random() * 0.28,
-      color:i % 2 ? '#ff5f57' : '#ffe66d'
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed * 0.55 - fromVelocity.x * 0.1, Math.sin(angle) * speed * 0.55 - fromVelocity.y * 0.1,
+      0.28 + Math.random() * 0.28, i % 2 ? '#ff5f57' : '#ffe66d', 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -7522,15 +7374,10 @@ function addThrusterBurst(body, enabled) {
   for (let i = 0; i < 18; i++) {
     const spread = (Math.random() - 0.5) * 1.1;
     const speed = enabled ? 2.5 + Math.random() * 4 : 1 + Math.random() * 2;
-    particles.push({
-      x:body.position.x - direction.x * rearDistance,
-      y:body.position.y - direction.y * rearDistance,
-      vx:-direction.x * speed - direction.y * spread,
-      vy:-direction.y * speed + direction.x * spread,
-      size:2 + Math.random() * 3,
-      life:0.25 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#ffffff' : i % 2 ? '#ff9f1c' : '#ff3d00'
-    });
+    particles.emit(
+      body.position.x - direction.x * rearDistance, body.position.y - direction.y * rearDistance, -direction.x * speed - direction.y * spread, -direction.y * speed + direction.x * spread,
+      0.25 + Math.random() * 0.3, i % 3 === 0 ? '#ffffff' : i % 2 ? '#ff9f1c' : '#ff3d00', 2 + Math.random() * 3
+    );
   }
 }
 
@@ -7624,15 +7471,10 @@ function addPhaseBurst(body, enabled) {
   for (let i = 0; i < 20; i++) {
     const angle = (Math.PI * 2 * i / 20) + Math.random() * 0.18;
     const speed = enabled ? 2.2 + Math.random() * 3.5 : 1.2 + Math.random() * 2;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:1.5 + Math.random() * 3,
-      life:0.3 + Math.random() * 0.35,
-      color:i % 3 === 0 ? '#ffffff' : i % 2 ? '#d47cff' : '#7df9ff'
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.3 + Math.random() * 0.35, i % 3 === 0 ? '#ffffff' : i % 2 ? '#d47cff' : '#7df9ff', 1.5 + Math.random() * 3
+    );
   }
 }
 
@@ -7720,15 +7562,10 @@ function addGyroBurst(body, enabled) {
   for (let i = 0; i < 18; i++) {
     const angle = Math.PI * 2 * i / 18;
     const speed = (enabled ? 2.4 : 1.2) + Math.random() * 2;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:1.5 + Math.random() * 2.5,
-      life:0.28 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#ffffff' : i % 2 ? '#c8ff3d' : '#ffd166'
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.28 + Math.random() * 0.28, i % 3 === 0 ? '#ffffff' : i % 2 ? '#c8ff3d' : '#ffd166', 1.5 + Math.random() * 2.5
+    );
   }
 }
 
@@ -7833,15 +7670,10 @@ function addChargeBurst(body, charge) {
   for (let i = 0; i < 18; i++) {
     const angle = Math.PI * 2 * i / 18;
     const speed = (charge ? 2.2 : 1.1) + Math.random() * 2.4;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:1.5 + Math.random() * 2.5,
-      life:0.3 + Math.random() * 0.3,
-      color:i % 4 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.3 + Math.random() * 0.3, i % 4 === 0 ? '#ffffff' : color, 1.5 + Math.random() * 2.5
+    );
   }
 }
 
@@ -7866,8 +7698,12 @@ function cycleChargeAt(pos) {
   return nextCharge;
 }
 
+const charged = [];
 function applyChargeForces() {
-  const charged = Composite.allBodies(world).filter(body => body.electricCharge === 1 || body.electricCharge === -1);
+  charged.length = 0;
+  for (const body of Composite.allBodies(world)) {
+    if (body.electricCharge === 1 || body.electricCharge === -1) charged.push(body);
+  }
   for (let i = 0; i < charged.length; i++) {
     for (let j = i + 1; j < charged.length; j++) {
       const bodyA = charged[i];
@@ -7939,15 +7775,10 @@ function addTwistBurst(body, direction) {
     const angle = Math.PI * 2 * i / 18;
     const tangent = angle + direction * Math.PI / 2;
     const speed = 2.2 + Math.random() * 2.6;
-    particles.push({
-      x:body.position.x + Math.cos(angle) * radius,
-      y:body.position.y + Math.sin(angle) * radius,
-      vx:Math.cos(tangent) * speed,
-      vy:Math.sin(tangent) * speed,
-      size:1.5 + Math.random() * 2.8,
-      life:0.28 + Math.random() * 0.3,
-      color:i % 4 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      body.position.x + Math.cos(angle) * radius, body.position.y + Math.sin(angle) * radius, Math.cos(tangent) * speed, Math.sin(tangent) * speed,
+      0.28 + Math.random() * 0.3, i % 4 === 0 ? '#ffffff' : color, 1.5 + Math.random() * 2.8
+    );
   }
 }
 
@@ -8023,15 +7854,10 @@ function addLiftBurst(body, enabled) {
   for (let i = 0; i < 18; i++) {
     const spread = (i - 8.5) / 8.5;
     const speed = (enabled ? 2.4 : 1.2) + Math.random() * 2.6;
-    particles.push({
-      x:body.position.x + spread * 18,
-      y:body.position.y,
-      vx:liftX * speed - liftY * spread * 1.8,
-      vy:liftY * speed + liftX * spread * 1.8,
-      size:1.5 + Math.random() * 2.8,
-      life:0.3 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#ffffff' : i % 2 ? '#9d7cff' : '#7df9ff'
-    });
+    particles.emit(
+      body.position.x + spread * 18, body.position.y, liftX * speed - liftY * spread * 1.8, liftY * speed + liftX * spread * 1.8,
+      0.3 + Math.random() * 0.3, i % 3 === 0 ? '#ffffff' : i % 2 ? '#9d7cff' : '#7df9ff', 1.5 + Math.random() * 2.8
+    );
   }
 }
 
@@ -8151,15 +7977,10 @@ function addOrbitBurst(body, color = '#54f7ff') {
   for (let i = 0; i < 18; i++) {
     const angle = Math.PI * 2 * i / 18;
     const speed = 1.4 + Math.random() * 2.8;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:1.5 + Math.random() * 2.5,
-      life:0.3 + Math.random() * 0.32,
-      color:i % 4 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.3 + Math.random() * 0.32, i % 4 === 0 ? '#ffffff' : color, 1.5 + Math.random() * 2.5
+    );
   }
 }
 
@@ -8303,15 +8124,10 @@ function addPunchBurst(point, force) {
   for (let i = 0; i < 18; i++) {
     const angle = direction + Math.PI + (Math.random() - 0.5) * 1.7;
     const speed = 2 + Math.random() * 5;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 3,
-      life:0.25 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#fff4cc' : (i % 2 ? '#ff8c42' : '#ffdd55')
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.25 + Math.random() * 0.3, i % 3 === 0 ? '#fff4cc' : (i % 2 ? '#ff8c42' : '#ffdd55'), 2 + Math.random() * 3
+    );
   }
 }
 
@@ -8380,15 +8196,10 @@ function addPulseParticles(origin) {
   for (let i = 0; i < 30; i++) {
     const angle = Math.PI * 2 * i / 30;
     const speed = 3.5 + Math.random() * 3.5;
-    particles.push({
-      x:origin.x,
-      y:origin.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2.5,
-      life:0.32 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#ffffff' : (i % 2 ? '#35f2ff' : '#ff4de1')
-    });
+    particles.emit(
+      origin.x, origin.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.32 + Math.random() * 0.28, i % 3 === 0 ? '#ffffff' : (i % 2 ? '#35f2ff' : '#ff4de1'), 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -8465,15 +8276,10 @@ function addSwirlParticles(origin, direction) {
     const tangentX = -Math.sin(angle) * direction;
     const tangentY = Math.cos(angle) * direction;
     const speed = 2.5 + Math.random() * 3.5;
-    particles.push({
-      x:origin.x + Math.cos(angle) * radius,
-      y:origin.y + Math.sin(angle) * radius,
-      vx:tangentX * speed - Math.cos(angle) * 0.7,
-      vy:tangentY * speed - Math.sin(angle) * 0.7,
-      size:2 + Math.random() * 2.5,
-      life:0.38 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#ffffff' : (direction === 1 ? '#b86cff' : '#ff9f43')
-    });
+    particles.emit(
+      origin.x + Math.cos(angle) * radius, origin.y + Math.sin(angle) * radius, tangentX * speed - Math.cos(angle) * 0.7, tangentY * speed - Math.sin(angle) * 0.7,
+      0.38 + Math.random() * 0.3, i % 3 === 0 ? '#ffffff' : (direction === 1 ? '#b86cff' : '#ff9f43'), 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -8539,15 +8345,10 @@ function addCurveParticles(body, direction, velocity) {
   const ny = velocity.y / speed;
   for (let i = 0; i < 18; i++) {
     const spread = (i - 8.5) / 8.5;
-    particles.push({
-      x:body.position.x - nx * (8 + Math.random() * 18),
-      y:body.position.y - ny * (8 + Math.random() * 18),
-      vx:-nx * (1.5 + Math.random() * 2.5) - ny * spread * direction,
-      vy:-ny * (1.5 + Math.random() * 2.5) + nx * spread * direction,
-      size:2 + Math.random() * 2.5,
-      life:0.3 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#ffffff' : (direction === 1 ? '#59e3ff' : '#ff6bb5')
-    });
+    particles.emit(
+      body.position.x - nx * (8 + Math.random() * 18), body.position.y - ny * (8 + Math.random() * 18), -nx * (1.5 + Math.random() * 2.5) - ny * spread * direction, -ny * (1.5 + Math.random() * 2.5) + nx * spread * direction,
+      0.3 + Math.random() * 0.28, i % 3 === 0 ? '#ffffff' : (direction === 1 ? '#59e3ff' : '#ff6bb5'), 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -8666,15 +8467,10 @@ function addRotateBurst(body, direction) {
   for (let i = 0; i < 16; i++) {
     const angle = Math.PI * 2 * i / 16;
     const tangent = angle + direction * Math.PI / 2;
-    particles.push({
-      x:body.position.x + Math.cos(angle) * radius,
-      y:body.position.y + Math.sin(angle) * radius,
-      vx:Math.cos(tangent) * (1.5 + Math.random() * 2.2),
-      vy:Math.sin(tangent) * (1.5 + Math.random() * 2.2),
-      size:2 + Math.random() * 2,
-      life:0.28 + Math.random() * 0.24,
-      color:direction === 1 ? '#ff99ff' : '#99ccff'
-    });
+    particles.emit(
+      body.position.x + Math.cos(angle) * radius, body.position.y + Math.sin(angle) * radius, Math.cos(tangent) * (1.5 + Math.random() * 2.2), Math.sin(tangent) * (1.5 + Math.random() * 2.2),
+      0.28 + Math.random() * 0.24, direction === 1 ? '#ff99ff' : '#99ccff', 2 + Math.random() * 2
+    );
   }
 }
 
@@ -8776,22 +8572,17 @@ function addFusionBurst(bodyA, bodyB, core) {
     const dx = core.position.x - body.position.x;
     const dy = core.position.y - body.position.y;
     for (let i = 0; i < 12; i++) {
-      particles.push({
-        x:body.position.x + dx * (i / 12),
-        y:body.position.y + dy * (i / 12),
-        vx:dx * 0.02 + (Math.random() - 0.5) * 2,
-        vy:dy * 0.02 + (Math.random() - 0.5) * 2,
-        size:2 + Math.random() * 2.5,
-        life:0.35 + Math.random() * 0.3,
-        color:colors[sourceIndex]
-      });
+      particles.emit(
+        body.position.x + dx * (i / 12), body.position.y + dy * (i / 12), dx * 0.02 + (Math.random() - 0.5) * 2, dy * 0.02 + (Math.random() - 0.5) * 2,
+        0.35 + Math.random() * 0.3, colors[sourceIndex], 2 + Math.random() * 2.5
+      );
     }
   });
   explosions.push({ x:core.position.x, y:core.position.y, r:6, maxR:core.render.radius * 1.8, alpha:0.9, isBirthRing:true });
 }
 
 function removeFusionSourceTracking(body) {
-  bodyTrails.delete(body.id);
+
   shatterDebounce.delete(body.id);
   portalCooldowns.delete(body.id);
   anchoredBodies.delete(body);
@@ -8902,15 +8693,10 @@ function addMotorBurst(body, direction) {
   ) * 0.65));
   for (let i = 0; i < 12; i++) {
     const angle = (Math.PI * 2 * i) / 12;
-    particles.push({
-      x: body.position.x + Math.cos(angle) * radius,
-      y: body.position.y + Math.sin(angle) * radius,
-      vx: Math.cos(angle + direction * Math.PI / 3) * 2.5,
-      vy: Math.sin(angle + direction * Math.PI / 3) * 2.5,
-      size: 2 + Math.random() * 2,
-      life: 0.28 + Math.random() * 0.22,
-      color
-    });
+    particles.emit(
+      body.position.x + Math.cos(angle) * radius, body.position.y + Math.sin(angle) * radius, Math.cos(angle + direction * Math.PI / 3) * 2.5, Math.sin(angle + direction * Math.PI / 3) * 2.5,
+      0.28 + Math.random() * 0.22, color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -8968,15 +8754,10 @@ function addFlipperBurst(body, firing) {
   const direction = body.flipperSide === 'left' ? -1 : 1;
   for (let i = 0; i < (firing ? 16 : 8); i++) {
     const along = (Math.random() - 0.5) * FLIPPER_WIDTH * 0.8;
-    particles.push({
-      x: body.position.x + Math.cos(body.angle) * along,
-      y: body.position.y + Math.sin(body.angle) * along,
-      vx: direction * (0.8 + Math.random() * 2.4),
-      vy: firing ? -1.5 - Math.random() * 3.5 : -0.5 - Math.random() * 1.5,
-      size: 2 + Math.random() * 2.5,
-      life: 0.25 + Math.random() * 0.25,
-      color
-    });
+    particles.emit(
+      body.position.x + Math.cos(body.angle) * along, body.position.y + Math.sin(body.angle) * along, direction * (0.8 + Math.random() * 2.4), firing ? -1.5 - Math.random() * 3.5 : -0.5 - Math.random() * 1.5,
+      0.25 + Math.random() * 0.25, color, 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -9060,15 +8841,10 @@ function addSwapBurst(position, color, direction) {
   for (let i = 0; i < 14; i++) {
     const angle = (Math.PI * 2 * i) / 14;
     const speed = 1.8 + Math.random() * 3;
-    particles.push({
-      x: position.x,
-      y: position.y,
-      vx: Math.cos(angle) * speed + direction * 0.8,
-      vy: Math.sin(angle) * speed,
-      size: 2 + Math.random() * 2.5,
-      life: 0.28 + Math.random() * 0.28,
-      color
-    });
+    particles.emit(
+      position.x, position.y, Math.cos(angle) * speed + direction * 0.8, Math.sin(angle) * speed,
+      0.28 + Math.random() * 0.28, color, 2 + Math.random() * 2.5
+    );
   }
   explosions.push({ x: position.x, y: position.y, r: 5, maxR: 50, alpha: 0.7, isBirthRing: true });
 }
@@ -9181,15 +8957,10 @@ function showStackFeedback(message, color = '#70ffb4') {
 function addStackBurst(position) {
   for (let i = 0; i < 16; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    particles.push({
-      x: position.x + side * (4 + Math.random() * 18),
-      y: position.y + 5 + Math.random() * 8,
-      vx: side * (1.2 + Math.random() * 2.2),
-      vy: -1.2 - Math.random() * 2.8,
-      size: 2 + Math.random() * 2.5,
-      life: 0.3 + Math.random() * 0.25,
-      color: i % 3 === 0 ? '#ffcf40' : '#70ffb4'
-    });
+    particles.emit(
+      position.x + side * (4 + Math.random() * 18), position.y + 5 + Math.random() * 8, side * (1.2 + Math.random() * 2.2), -1.2 - Math.random() * 2.8,
+      0.3 + Math.random() * 0.25, i % 3 === 0 ? '#ffcf40' : '#70ffb4', 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -9298,15 +9069,10 @@ function addMirrorBurst(point, color, direction) {
   for (let i = 0; i < 16; i++) {
     const angle = Math.PI * 2 * i / 16;
     const speed = 1.8 + Math.random() * 3.2;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed + direction * 1.4,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2.5,
-      life:0.3 + Math.random() * 0.26,
-      color:i % 3 === 0 ? '#ffffff' : color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed + direction * 1.4, Math.sin(angle) * speed,
+      0.3 + Math.random() * 0.26, i % 3 === 0 ? '#ffffff' : color, 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -9386,15 +9152,10 @@ function addWebBurst(point, color = '#f58cff', count = 14) {
   for (let i = 0; i < count; i++) {
     const angle = Math.PI * 2 * i / count;
     const speed = 1.4 + Math.random() * 2.8;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed - 0.5,
-      size:2 + Math.random() * 2,
-      life:0.3 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#bdfcff' : color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed - 0.5,
+      0.3 + Math.random() * 0.28, i % 3 === 0 ? '#bdfcff' : color, 2 + Math.random() * 2
+    );
   }
 }
 
@@ -9572,15 +9333,10 @@ function addRampBurst(position, direction) {
   for (let i = 0; i < 16; i++) {
     const angle = Math.PI + (Math.PI * i / 15);
     const speed = 1.4 + Math.random() * 3;
-    particles.push({
-      x:position.x,
-      y:position.y,
-      vx:Math.cos(angle) * speed + travel * 0.8,
-      vy:Math.sin(angle) * speed - 0.8,
-      size:2 + Math.random() * 2.5,
-      life:0.28 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#ffffff' : '#ffe66d'
-    });
+    particles.emit(
+      position.x, position.y, Math.cos(angle) * speed + travel * 0.8, Math.sin(angle) * speed - 0.8,
+      0.28 + Math.random() * 0.3, i % 3 === 0 ? '#ffffff' : '#ffe66d', 2 + Math.random() * 2.5
+    );
   }
   explosions.push({ x:position.x, y:position.y, r:5, maxR:52, alpha:0.62, isBirthRing:true });
 }
@@ -9711,15 +9467,10 @@ function addPinwheelBurst(body, direction) {
     const angle = Math.PI * 2 * i / 16;
     const tangent = angle + direction * Math.PI / 2;
     const radius = 18 + Math.random() * 28;
-    particles.push({
-      x:body.position.x + Math.cos(angle) * radius,
-      y:body.position.y + Math.sin(angle) * radius,
-      vx:Math.cos(tangent) * (1.5 + Math.random() * 2.5),
-      vy:Math.sin(tangent) * (1.5 + Math.random() * 2.5),
-      size:2 + Math.random() * 2.5,
-      life:0.3 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#ffffff' : '#7dff7a'
-    });
+    particles.emit(
+      body.position.x + Math.cos(angle) * radius, body.position.y + Math.sin(angle) * radius, Math.cos(tangent) * (1.5 + Math.random() * 2.5), Math.sin(tangent) * (1.5 + Math.random() * 2.5),
+      0.3 + Math.random() * 0.28, i % 3 === 0 ? '#ffffff' : '#7dff7a', 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -9843,15 +9594,10 @@ function addBasketBurst(body, direction) {
   for (let i = 0; i < 14; i++) {
     const angle = -Math.PI + Math.PI * i / 13;
     const speed = 1.2 + Math.random() * 2.8;
-    particles.push({
-      x:body.position.x + (Math.random() - 0.5) * BASKET_WIDTH * 0.7,
-      y:body.position.y - BASKET_HEIGHT * 0.25,
-      vx:Math.cos(angle) * speed + direction * 0.9,
-      vy:Math.sin(angle) * speed - 1.4,
-      size:2 + Math.random() * 2.5,
-      life:0.28 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#fff1c7' : '#ffb86b'
-    });
+    particles.emit(
+      body.position.x + (Math.random() - 0.5) * BASKET_WIDTH * 0.7, body.position.y - BASKET_HEIGHT * 0.25, Math.cos(angle) * speed + direction * 0.9, Math.sin(angle) * speed - 1.4,
+      0.28 + Math.random() * 0.3, i % 3 === 0 ? '#fff1c7' : '#ffb86b', 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -9961,15 +9707,10 @@ function addCannonBurst(shot) {
     const spread = (Math.random() - 0.5) * 0.75;
     const angle = shot.angle + spread;
     const speed = 2 + Math.random() * 5;
-    particles.push({
-      x:shot.muzzle.x,
-      y:shot.muzzle.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 3.5,
-      life:0.24 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#fff3c4' : '#ff7043'
-    });
+    particles.emit(
+      shot.muzzle.x, shot.muzzle.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.24 + Math.random() * 0.3, i % 3 === 0 ? '#fff3c4' : '#ff7043', 2 + Math.random() * 3.5
+    );
   }
   explosions.push({ x:shot.muzzle.x, y:shot.muzzle.y, r:3, maxR:30, alpha:0.55, isBirthRing:true });
 }
@@ -10110,14 +9851,10 @@ function placeDominoRun(path) {
   [first, last].forEach((point, endpoint) => {
     for (let i = 0; i < 8; i++) {
       const angle = (Math.PI * 2 * i) / 8;
-      particles.push({
-        x:point.x, y:point.y,
-        vx:Math.cos(angle) * (1.5 + Math.random() * 2),
-        vy:Math.sin(angle) * (1.5 + Math.random() * 2),
-        size:2 + Math.random() * 2,
-        life:0.35,
-        color:endpoint === 0 ? '#ff9f43' : '#ffd166'
-      });
+      particles.emit(
+        point.x, point.y, Math.cos(angle) * (1.5 + Math.random() * 2), Math.sin(angle) * (1.5 + Math.random() * 2),
+        0.35, endpoint === 0 ? '#ff9f43' : '#ffd166', 2 + Math.random() * 2
+      );
     }
   });
   showDominoRunFeedback(`RUN READY: ${bodies.length} DOMINOES`);
@@ -10246,15 +9983,10 @@ function addHatchBurst(entry, opening) {
   for (let i = 0; i < 14; i++) {
     const angle = Math.PI * 2 * i / 14;
     const speed = 1.2 + Math.random() * 2.4;
-    particles.push({
-      x:entry.pivotX,
-      y:entry.pivotY,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed - (opening ? 0.2 : 0.8),
-      size:2 + Math.random() * 2.4,
-      life:0.25 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#fff5c4' : '#ffc857'
-    });
+    particles.emit(
+      entry.pivotX, entry.pivotY, Math.cos(angle) * speed, Math.sin(angle) * speed - (opening ? 0.2 : 0.8),
+      0.25 + Math.random() * 0.3, i % 3 === 0 ? '#fff5c4' : '#ffc857', 2 + Math.random() * 2.4
+    );
   }
 }
 
@@ -10295,6 +10027,7 @@ function placeOrToggleHatchAt(pos) {
 }
 
 function updateHatches(timeScale = 1) {
+  if (!hatches.length) return;
   pruneHatches();
   hatches.forEach(entry => {
     const step = getHatchStep(entry.body.angle, entry.targetAngle, HATCH_SPEED * timeScale);
@@ -10401,15 +10134,10 @@ function addPistonBurst(entry, extending) {
   for (let i = 0; i < 16; i++) {
     const spread = (Math.random() - 0.5) * 3.4;
     const speed = 1.4 + Math.random() * 3;
-    particles.push({
-      x:faceX,
-      y:entry.y + spread * 6,
-      vx:entry.direction * speed * (extending ? 1 : -0.35),
-      vy:spread,
-      size:2 + Math.random() * 2.5,
-      life:0.25 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#fff2c8' : '#ff6b4a'
-    });
+    particles.emit(
+      faceX, entry.y + spread * 6, entry.direction * speed * (extending ? 1 : -0.35), spread,
+      0.25 + Math.random() * 0.3, i % 3 === 0 ? '#fff2c8' : '#ff6b4a', 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -10453,6 +10181,7 @@ function placeOrTogglePistonAt(pos) {
 }
 
 function updatePistons(timeScale = 1) {
+  if (!pistons.length) return;
   prunePistons();
   pistons.forEach(entry => {
     const step = getPistonStep(entry.body.position.x, entry.targetX, PISTON_SPEED * timeScale);
@@ -10539,15 +10268,10 @@ function addParachuteBurst(body, enabled) {
   for (let i = 0; i < 18; i++) {
     const angle = Math.PI * 2 * i / 18;
     const speed = 1.2 + Math.random() * 2.8;
-    particles.push({
-      x:body.position.x,
-      y:body.position.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed - (enabled ? 1.2 : 0),
-      size:2 + Math.random() * 2.5,
-      life:0.28 + Math.random() * 0.32,
-      color:i % 3 === 0 ? '#fff2a8' : '#7dd3fc'
-    });
+    particles.emit(
+      body.position.x, body.position.y, Math.cos(angle) * speed, Math.sin(angle) * speed - (enabled ? 1.2 : 0),
+      0.28 + Math.random() * 0.32, i % 3 === 0 ? '#fff2a8' : '#7dd3fc', 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -10675,15 +10399,10 @@ function addSawBurst(position, direction = 1) {
     const angle = Math.PI * 2 * i / 20;
     const tangent = angle + direction * Math.PI / 2;
     const speed = 2 + Math.random() * 4.5;
-    particles.push({
-      x:position.x + Math.cos(angle) * 10,
-      y:position.y + Math.sin(angle) * 10,
-      vx:Math.cos(tangent) * speed,
-      vy:Math.sin(tangent) * speed,
-      size:2 + Math.random() * 2.5,
-      life:0.25 + Math.random() * 0.35,
-      color:i % 4 === 0 ? '#fff2c8' : '#ff5f57'
-    });
+    particles.emit(
+      position.x + Math.cos(angle) * 10, position.y + Math.sin(angle) * 10, Math.cos(tangent) * speed, Math.sin(tangent) * speed,
+      0.25 + Math.random() * 0.35, i % 4 === 0 ? '#fff2c8' : '#ff5f57', 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -10714,6 +10433,7 @@ function placeOrReverseSawAt(pos) {
 }
 
 function updateSaws() {
+  if (!saws.length) return;
   pruneSaws();
   saws.forEach(entry => {
     const targetSpeed = entry.body.sawDirection * SAW_SPIN_SPEED;
@@ -10775,7 +10495,7 @@ function sliceBodyWithSaw(sawBody, source) {
 
   Composite.remove(world, source, true);
   Composite.add(world, halves);
-  bodyTrails.delete(source.id);
+
   shatterDebounce.delete(source.id);
   portalCooldowns.delete(source.id);
   anchoredBodies.delete(source);
@@ -10913,15 +10633,10 @@ function addFunnelBurst(entry) {
   for (let i = 0; i < 18; i++) {
     const angle = turn + Math.PI * 2 * i / 18;
     const speed = 1.4 + Math.random() * 3.2;
-    particles.push({
-      x:entry.center.x + Math.cos(angle) * 14,
-      y:entry.center.y + Math.sin(angle) * 14,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2.5,
-      life:0.28 + Math.random() * 0.32,
-      color:i % 3 === 0 ? '#4de3ff' : '#ffc857'
-    });
+    particles.emit(
+      entry.center.x + Math.cos(angle) * 14, entry.center.y + Math.sin(angle) * 14, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.28 + Math.random() * 0.32, i % 3 === 0 ? '#4de3ff' : '#ffc857', 2 + Math.random() * 2.5
+    );
   }
   explosions.push({ x:entry.center.x, y:entry.center.y, r:5, maxR:54, alpha:0.58, isBirthRing:true });
 }
@@ -11057,15 +10772,10 @@ function addCatapultBurst(entry, payloadCount) {
   for (let i = 0; i < 18; i++) {
     const angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.5;
     const speed = 1.8 + Math.random() * 4.2;
-    particles.push({
-      x:pose.tip.x,
-      y:pose.tip.y,
-      vx:Math.cos(angle) * speed + entry.direction * 1.2,
-      vy:Math.sin(angle) * speed,
-      size:2 + Math.random() * 2.8,
-      life:0.28 + Math.random() * 0.34,
-      color:i % 3 === 0 ? '#4de3ff' : '#ff9f43'
-    });
+    particles.emit(
+      pose.tip.x, pose.tip.y, Math.cos(angle) * speed + entry.direction * 1.2, Math.sin(angle) * speed,
+      0.28 + Math.random() * 0.34, i % 3 === 0 ? '#4de3ff' : '#ff9f43', 2 + Math.random() * 2.8
+    );
   }
   explosions.push({ x:pose.tip.x, y:pose.tip.y, r:4, maxR:34 + payloadCount * 7, alpha:0.56, isBirthRing:true });
 }
@@ -11121,6 +10831,7 @@ function placeOrFireCatapultAt(pos) {
 }
 
 function updateCatapults(timestamp) {
+  if (!catapults.length) return;
   pruneCatapults();
   catapults.forEach(entry => {
     const progress = entry.firedAt ? Math.min((timestamp - entry.firedAt) / CATAPULT_CYCLE_MS, 1) : 0;
@@ -11244,15 +10955,10 @@ function showPressFeedback(message, color = '#e879f9') {
 function addPressBurst(entry, payloadCount) {
   for (let i = 0; i < 20; i++) {
     const direction = i % 2 === 0 ? -1 : 1;
-    particles.push({
-      x:entry.x + direction * (18 + Math.random() * 28),
-      y:entry.bedY - 28 + (Math.random() - 0.5) * 16,
-      vx:direction * (1.5 + Math.random() * 4),
-      vy:-1.5 - Math.random() * 3,
-      size:2 + Math.random() * 2.8,
-      life:0.28 + Math.random() * 0.35,
-      color:i % 4 === 0 ? '#ffc857' : '#e879f9'
-    });
+    particles.emit(
+      entry.x + direction * (18 + Math.random() * 28), entry.bedY - 28 + (Math.random() - 0.5) * 16, direction * (1.5 + Math.random() * 4), -1.5 - Math.random() * 3,
+      0.28 + Math.random() * 0.35, i % 4 === 0 ? '#ffc857' : '#e879f9', 2 + Math.random() * 2.8
+    );
   }
   explosions.push({ x:entry.x, y:entry.bedY - 28, r:4, maxR:38 + payloadCount * 8, alpha:0.58, isBirthRing:true });
 }
@@ -11310,6 +11016,7 @@ function placeOrTogglePressAt(pos) {
 }
 
 function updatePresses(timeScale = 1) {
+  if (!presses.length) return;
   prunePresses();
   presses.forEach(entry => {
     const nextY = getPressStep(entry.ram.position.y, entry.targetY, PRESS_SPEED * timeScale);
@@ -11386,15 +11093,10 @@ function addZiplineBurst(point, color = '#4de3ff') {
   for (let i = 0; i < 16; i++) {
     const angle = Math.PI * 2 * i / 16;
     const speed = 1.5 + Math.random() * 3.2;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:1.5 + Math.random() * 2.4,
-      life:0.25 + Math.random() * 0.28,
-      color:i % 4 === 0 ? '#ffc857' : color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.25 + Math.random() * 0.28, i % 4 === 0 ? '#ffc857' : color, 1.5 + Math.random() * 2.4
+    );
   }
 }
 
@@ -11474,7 +11176,7 @@ function ziplineBodyAt(pos) {
 }
 
 function pruneZiplines() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   ziplines = ziplines.filter(entry => {
     const live = liveBodies.has(entry.body);
     if (!live) delete entry.body.isZiplining;
@@ -11484,6 +11186,7 @@ function pruneZiplines() {
 }
 
 function updateZiplines(timeScale = 1) {
+  if (!ziplines.length) return;
   pruneZiplines();
   [...ziplines].forEach(entry => {
     const gravityProjection = (engine.gravity.x || 0) * entry.tangent.x + (engine.gravity.y || 0) * entry.tangent.y;
@@ -11558,15 +11261,10 @@ function addSiphonBurst(donorPosition, receiverPosition) {
   const dy = receiverPosition.y - donorPosition.y;
   for (let i = 0; i < 20; i++) {
     const progress = i / 19;
-    particles.push({
-      x:donorPosition.x + dx * progress,
-      y:donorPosition.y + dy * progress,
-      vx:dx * 0.012 + (Math.random() - 0.5) * 1.4,
-      vy:dy * 0.012 + (Math.random() - 0.5) * 1.4,
-      size:1.8 + Math.random() * 2.4,
-      life:0.3 + progress * 0.28,
-      color:i % 4 === 0 ? '#ffcf40' : '#7dff7a'
-    });
+    particles.emit(
+      donorPosition.x + dx * progress, donorPosition.y + dy * progress, dx * 0.012 + (Math.random() - 0.5) * 1.4, dy * 0.012 + (Math.random() - 0.5) * 1.4,
+      0.3 + progress * 0.28, i % 4 === 0 ? '#ffcf40' : '#7dff7a', 1.8 + Math.random() * 2.4
+    );
   }
 }
 
@@ -11706,15 +11404,10 @@ function addGearboxBurst(bodyA, bodyB, color = '#ffb347') {
   const dy = bodyB.position.y - bodyA.position.y;
   for (let i = 0; i < 18; i++) {
     const progress = i / 17;
-    particles.push({
-      x:bodyA.position.x + dx * progress,
-      y:bodyA.position.y + dy * progress,
-      vx:(Math.random() - 0.5) * 2.2,
-      vy:(Math.random() - 0.5) * 2.2,
-      size:1.8 + Math.random() * 2.2,
-      life:0.28 + Math.random() * 0.26,
-      color:i % 3 === 0 ? '#4de3ff' : color
-    });
+    particles.emit(
+      bodyA.position.x + dx * progress, bodyA.position.y + dy * progress, (Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 2.2,
+      0.28 + Math.random() * 0.26, i % 3 === 0 ? '#4de3ff' : color, 1.8 + Math.random() * 2.2
+    );
   }
 }
 
@@ -11784,7 +11477,7 @@ function gearboxBodiesAt(pos) {
 }
 
 function pruneGearboxes() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   gearboxes = gearboxes.filter(entry => {
     const live = liveBodies.has(entry.bodyA) && liveBodies.has(entry.bodyB);
     if (!live) {
@@ -11797,6 +11490,7 @@ function pruneGearboxes() {
 }
 
 function updateGearboxes() {
+  if (!gearboxes.length) return;
   pruneGearboxes();
   gearboxes.forEach(entry => {
     let angularVelocityA = entry.bodyA.angularVelocity;
@@ -11917,15 +11611,10 @@ function addRailBurst(start, end, color = '#67e8ff') {
   const dy = end.y - start.y;
   for (let i = 0; i < 16; i++) {
     const progress = i / 15;
-    particles.push({
-      x:start.x + dx * progress,
-      y:start.y + dy * progress,
-      vx:(Math.random() - 0.5) * 2,
-      vy:(Math.random() - 0.5) * 2,
-      size:1.5 + Math.random() * 2,
-      life:0.24 + Math.random() * 0.24,
-      color:i % 3 === 0 ? '#ffc857' : color
-    });
+    particles.emit(
+      start.x + dx * progress, start.y + dy * progress, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2,
+      0.24 + Math.random() * 0.24, i % 3 === 0 ? '#ffc857' : color, 1.5 + Math.random() * 2
+    );
   }
 }
 
@@ -12001,7 +11690,7 @@ function railBodyAt(pos) {
 }
 
 function pruneRails() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   rails = rails.filter(entry => {
     const live = liveBodies.has(entry.body);
     if (!live) delete entry.body.isRailed;
@@ -12011,6 +11700,7 @@ function pruneRails() {
 }
 
 function updateRails() {
+  if (!rails.length) return;
   pruneRails();
   rails.forEach(entry => {
     const motion = getRailConstrainedMotion(entry.body.position, entry.body.velocity, entry.start, entry.end);
@@ -12074,15 +11764,10 @@ function addWinchBurst(start, end, color = '#ffd166') {
   const dy = end.y - start.y;
   for (let i = 0; i < 14; i++) {
     const progress = i / 13;
-    particles.push({
-      x:start.x + dx * progress,
-      y:start.y + dy * progress,
-      vx:(Math.random() - 0.5) * 2.2,
-      vy:(Math.random() - 0.5) * 2.2,
-      size:1.5 + Math.random() * 2,
-      life:0.24 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#67e8ff' : color
-    });
+    particles.emit(
+      start.x + dx * progress, start.y + dy * progress, (Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 2.2,
+      0.24 + Math.random() * 0.28, i % 3 === 0 ? '#67e8ff' : color, 1.5 + Math.random() * 2
+    );
   }
 }
 
@@ -12203,7 +11888,7 @@ function winchBodyAt(pos) {
 }
 
 function pruneWinches() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   winches = winches.filter(entry => {
     const live = liveBodies.has(entry.body) && Composite.get(world, entry.constraint.id, 'constraint');
     if (!live) delete entry.body.isWinched;
@@ -12213,6 +11898,7 @@ function pruneWinches() {
 }
 
 function updateWinches(timeScale = 1) {
+  if (!winches.length) return;
   pruneWinches();
   winches.forEach(entry => {
     const nextLength = getWinchNextLength(
@@ -12339,15 +12025,10 @@ function addTripwireBurst(point, direction = null, color = '#ff5fd7') {
       ? Math.atan2(direction.y, direction.x) + (Math.random() - 0.5) * 1.1
       : Math.random() * Math.PI * 2;
     const speed = 1.8 + Math.random() * 4.4;
-    particles.push({
-      x:point.x,
-      y:point.y,
-      vx:Math.cos(angle) * speed,
-      vy:Math.sin(angle) * speed,
-      size:1.5 + Math.random() * 2.5,
-      life:0.22 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#67e8ff' : color
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.22 + Math.random() * 0.3, i % 3 === 0 ? '#67e8ff' : color, 1.5 + Math.random() * 2.5
+    );
   }
 }
 
@@ -12481,7 +12162,7 @@ function showSyrupFeedback(message) {
 }
 
 function pruneSyrupPools() {
-  const live = new Set(Composite.allBodies(world));
+  const live = Composite.bodySet(world);
   syrupPools = syrupPools.filter(pool => live.has(pool));
 }
 
@@ -12515,6 +12196,7 @@ function placeOrDrainSyrupAt(pos) {
 }
 
 function updateSyrupPools(event) {
+  if (!syrupPools.length) return;
   pruneSyrupPools();
   if (!syrupPools.length) return;
   const step = Math.max(0, Math.min(2, (event.delta || 0) / (1000 / 60)));
@@ -12554,7 +12236,7 @@ function showLatchFeedback(message) {
 }
 
 function pruneLatches() {
-  const live = new Set(Composite.allBodies(world));
+  const live = Composite.bodySet(world);
   latchArmed.forEach(body => { if (!live.has(body)) latchArmed.delete(body); });
   latches = latches.filter(link => {
     const present = Composite.get(world, link.id, 'constraint');
@@ -12604,33 +12286,36 @@ function latchAt(pos) {
 }
 
 function updateLatches(event) {
+  if (!latchArmed.size) return;
   pruneLatches();
   if (!latchArmed.size || !(event.delta > 0)) return;
-  const live = new Set(Composite.allBodies(world));
+  const bodies = Composite.allBodies(world);
   const occupied = new Set(latches.flatMap(link => [link.bodyA, link.bodyB]));
   const constraints = Composite.allConstraints(world);
-  // Inspect real active contacts after the solver, including parts already touching
-  // when armed. A catch is one-shot and does not depend on the selected tool.
-  for (const pair of engine.pairs.list) {
-    if (!pair.isActive || pair.isSensor) continue;
-    const a = pair.bodyA.parent, b = pair.bodyB.parent;
-    if (a === b || !live.has(a) || !live.has(b) || !isLatchSolid(a) || !isLatchSolid(b) || occupied.has(a) || occupied.has(b) ||
-        !Matter.Detector.canCollide(pair.bodyA.collisionFilter, pair.bodyB.collisionFilter)) continue;
-    const catcher = latchArmed.has(a) && !a.isStatic ? a : latchArmed.has(b) && !b.isStatic ? b : null;
-    if (!catcher || constraints.some(link => (link.bodyA === a && link.bodyB === b) || (link.bodyA === b && link.bodyB === a))) continue;
-    const supports = pair.collision.supports.slice(0, pair.collision.supportCount);
-    if (!supports.length || supports.some(point => !Number.isFinite(point?.x) || !Number.isFinite(point?.y))) continue;
-    const point = supports.reduce((sum, vertex) => ({x:sum.x + vertex.x / supports.length, y:sum.y + vertex.y / supports.length}), {x:0,y:0});
-    const link = Constraint.create({bodyA:a, bodyB:b,
-      // Matter stores current world-oriented offsets and rotates them by angle deltas.
-      pointA:Vector.sub(point, a.position), pointB:Vector.sub(point, b.position),
-      length:0, stiffness:0.9, damping:0.12, render:{type:'latch'}});
-    Composite.add(world, link); latches.push(link);
-    occupied.add(a); occupied.add(b); latchArmed.delete(a); latchArmed.delete(b);
-    [a,b].forEach(body => { if (!body.isStatic) Matter.Sleeping.set(body, false); });
-    addTripwireBurst(point, null, '#ffc857');
-    showLatchFeedback('LATCH CAUGHT • TAP TO RELEASE');
-    playSound(920, 0.1, 'triangle', 0.05); haptic([7, 8, 7]);
+  // Test the actual geometry at the solved pose, including when a part was
+  // just moved by a tool or already touching before Latch was armed.
+  for (const a of latchArmed) {
+    if (a.isStatic || !isLatchSolid(a) || occupied.has(a)) continue;
+    for (const contact of Matter.Query.collides(a, bodies)) {
+      const b = contact.parentB;
+      if (contact.depth < -0.00001 || !isLatchSolid(b) || occupied.has(b) ||
+          !Matter.Detector.canCollide(a.collisionFilter, b.collisionFilter) ||
+          constraints.some(link => (link.bodyA === a && link.bodyB === b) || (link.bodyA === b && link.bodyB === a))) continue;
+      const point = contact.point;
+      const link = Constraint.create({ bodyA:a, bodyB:b,
+        pointA:Vector.rotate(Vector.sub(point, a.position), -a.angle),
+        pointB:Vector.rotate(Vector.sub(point, b.position), -b.angle),
+        length:0, stiffness:0.9, damping:0.12, render:{type:'latch'} });
+      Composite.add(world, link);
+      latches.push(link);
+      occupied.add(a); occupied.add(b); latchArmed.delete(a); latchArmed.delete(b);
+      Matter.Sleeping.set(a, false);
+      if (!b.isStatic) Matter.Sleeping.set(b, false);
+      addTripwireBurst(point, null, '#ffc857');
+      showLatchFeedback('LATCH CAUGHT • TAP TO RELEASE');
+      playSound(920, 0.1, 'triangle', 0.05); haptic([7, 8, 7]);
+      break;
+    }
   }
 }
 Events.on(engine, 'afterUpdate', updateLatches);
@@ -12676,7 +12361,7 @@ function showClutchFeedback(message) {
 }
 
 function pruneClutches() {
-  const live = new Set(Composite.allBodies(world));
+  const live = Composite.bodySet(world);
   clutches = clutches.filter(link => {
     const present = Composite.get(world, link.id, 'constraint');
     const intact = live.has(link.bodyA) && live.has(link.bodyB);
@@ -12738,6 +12423,7 @@ function clutchAt(pos) {
 }
 
 function updateClutches(event) {
+  if (!clutches.length) return;
   pruneClutches();
   const step = Math.max(0, Math.min(2, (event.delta || 0) / (1000 / 60)));
   if (!step) return;
@@ -12813,7 +12499,7 @@ function showRackFeedback(message) {
 }
 
 function pruneRacks() {
-  const live = new Set(Composite.allBodies(world));
+  const live = Composite.bodySet(world);
   racks = racks.filter(link => {
     const present = Composite.get(world, link.id, 'constraint');
     const intact = live.has(link.bodyA) && live.has(link.bodyB);
@@ -12876,6 +12562,7 @@ function rackAt(pos) {
 }
 
 function updateRacks(event) {
+  if (!racks.length) return;
   pruneRacks();
   const step = Math.max(0, Math.min(2, (event.delta || 0) / (1000 / 60)));
   if (!step) return;
@@ -12958,7 +12645,7 @@ function showHopperFeedback(message) {
 }
 
 function pruneHoppers() {
-  const live = new Set(Composite.allBodies(world));
+  const live = Composite.bodySet(world);
   hopperBodies.forEach((state, body) => { if (!live.has(body)) hopperBodies.delete(body); });
 }
 
@@ -13001,6 +12688,7 @@ function getHopperDown(body) {
 }
 
 function updateHoppers(event) {
+  if (!hopperBodies.size) return;
   pruneHoppers();
   if (!hopperBodies.size || !(event.delta > 0)) return;
   const bodies = Composite.allBodies(world);
@@ -13120,6 +12808,7 @@ function placeOrToggleCamAt(pos) {
 }
 
 function updateCams(event) {
+  if (!cams.length) return;
   pruneCams();
   const steps = Math.max(0, Math.min(3, event.delta / (1000 / 60)));
   const bodies = Composite.allBodies(world);
@@ -13171,7 +12860,7 @@ function showKeelFeedback(message) {
 }
 
 function pruneKeels() {
-  const live = new Set(Composite.allBodies(world));
+  const live = Composite.bodySet(world);
   keelBodies.forEach(body => { if (!live.has(body)) keelBodies.delete(body);
   latchArmed.delete(body); });
 }
@@ -13215,6 +12904,7 @@ function getKeelVelocity(velocity, angle, delta) {
 }
 
 function updateKeels(event) {
+  if (!keelBodies.size) return;
   pruneKeels();
   keelBodies.forEach(body => {
     // Anchoring or phasing suspends the fin; releasing the part restores grip.
@@ -13270,7 +12960,7 @@ function showOnewayFeedback(gate) {
 }
 
 function pruneOnewayGates() {
-  const live = new Set(Composite.allBodies(world));
+  const live = Composite.bodySet(world);
   onewayGates = onewayGates.filter(gate => {
     if (live.has(gate)) return true;
     wakeOnewayPayloads(gate);
@@ -13320,7 +13010,7 @@ function placeOrReverseOnewayAt(pos) {
 }
 
 function getOnewayBounds(body) {
-  // Matter's broadphase bounds include velocity padding; use actual geometry.
+  // Use actual geometry, including the outer pieces of compound bodies.
   const bounds = {minX:Infinity, maxX:-Infinity, minY:Infinity, maxY:-Infinity};
   const parts = body.parts.length > 1 ? body.parts.slice(1) : [body];
   parts.forEach(part => part.vertices.forEach(vertex => {
@@ -13334,8 +13024,8 @@ function getOnewayBounds(body) {
 
 function sampleOnewayBodies() {
   onewayPreviousBounds.clear();
-  pruneOnewayGates();
   if (!onewayGates.length) return;
+  pruneOnewayGates();
   Composite.allBodies(world).forEach(body => {
     if (!body.isStatic && !body.isSensor && !body.isTarget && !body.isPhased) {
       onewayPreviousBounds.set(body.id, getOnewayBounds(body));
@@ -13383,7 +13073,7 @@ function showPulleyFeedback(message, color = '#ffc857') {
 }
 
 function prunePulleys() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   pulleys = pulleys.filter(link => {
     const inWorld = Composite.get(world, link.id, 'constraint');
     const hasBothEnds = liveBodies.has(link.bodyA) && liveBodies.has(link.bodyB);
@@ -13448,6 +13138,7 @@ function pulleyAt(pos) {
 }
 
 function updatePulleys() {
+  if (!pulleys.length) return;
   prunePulleys();
   pulleys.forEach(link => {
     const bodies = [link.bodyA, link.bodyB];
@@ -13504,7 +13195,7 @@ function showTorsionFeedback(message, color = '#ffc857') {
 }
 
 function pruneTorsions() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   torsions = torsions.filter(link => {
     const inWorld = Composite.get(world, link.id, 'constraint');
     const hasBothEnds = liveBodies.has(link.bodyA) && liveBodies.has(link.bodyB);
@@ -13569,6 +13260,7 @@ function torsionAt(pos) {
 }
 
 function updateTorsions(event) {
+  if (!torsions.length) return;
   pruneTorsions();
   const step = Math.max(0, Math.min(2, (event.delta || 0) / (1000 / 60)));
   torsions.forEach(link => {
@@ -13603,7 +13295,7 @@ function showDamperFeedback(message, color = '#0abdc6') {
 }
 
 function pruneDampers() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   dampers = dampers.filter(link => {
     const inWorld = Composite.get(world, link.id, 'constraint');
     const hasBothEnds = liveBodies.has(link.bodyA) && liveBodies.has(link.bodyB);
@@ -13688,7 +13380,7 @@ function showBreaklinkFeedback(message, color = '#ffc857') {
 }
 
 function pruneBreaklinks() {
-  const liveBodies = new Set(Composite.allBodies(world));
+  const liveBodies = Composite.bodySet(world);
   breaklinks = breaklinks.filter(link => {
     const inWorld = Composite.get(world, link.id, 'constraint');
     const hasBothEnds = liveBodies.has(link.bodyA) && liveBodies.has(link.bodyB);
@@ -13750,13 +13442,17 @@ function breaklinkBodiesAt(pos) {
   return link;
 }
 
-function updateBreaklinks() {
+function updateBreaklinks(event) {
+  if (!breaklinks.length) return;
   pruneBreaklinks();
   breaklinks = breaklinks.filter(link => {
-    if (getBreaklinkStrain(link) < 1) return true;
+    const a = link.bodyA, b = link.bodyB;
+    const frames = (event?.delta ?? 0) / Matter.STEP_MS;
+    const dx = b.position.x - a.position.x + (b.velocity.x - a.velocity.x) * frames;
+    const dy = b.position.y - a.position.y + (b.velocity.y - a.velocity.y) * frames;
+    if (getBreaklinkStrain(link) < 1 && Math.hypot(dx, dy) < link.breakDistance) return true;
     const point = { x:(link.bodyA.position.x + link.bodyB.position.x) / 2,
       y:(link.bodyA.position.y + link.bodyB.position.y) / 2 };
-    // Matter caches this frame's constraints before beforeSolve fires.
     link.stiffness = 0;
     link.damping = 0;
     Composite.remove(world, link, true);
@@ -13769,7 +13465,7 @@ function updateBreaklinks() {
   });
 }
 
-// Check extension after integration, before the solver can pull the ends back.
+// Snap from predicted extension before applying the spring impulse.
 Events.on(engine, 'beforeSolve', updateBreaklinks);
 
 // Ratchet is passive: it only rejects reverse spin and never adds forward energy.
@@ -13960,15 +13656,10 @@ function showSieveFeedback(message) {
 function addSieveBurst(entry, layout) {
   for (let i = 0; i < 18; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    particles.push({
-      x:entry.center.x + side * (layout.gap / 2 + Math.random() * 16),
-      y:entry.center.y + (Math.random() - 0.5) * 10,
-      vx:side * (0.8 + Math.random() * 2.2),
-      vy:(Math.random() - 0.5) * 2.4,
-      size:1.5 + Math.random() * 2.5,
-      life:0.24 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#ffc857' : '#a7f3d0'
-    });
+    particles.emit(
+      entry.center.x + side * (layout.gap / 2 + Math.random() * 16), entry.center.y + (Math.random() - 0.5) * 10, side * (0.8 + Math.random() * 2.2), (Math.random() - 0.5) * 2.4,
+      0.24 + Math.random() * 0.3, i % 3 === 0 ? '#ffc857' : '#a7f3d0', 1.5 + Math.random() * 2.5
+    );
   }
   explosions.push({ x:entry.center.x, y:entry.center.y, r:layout.gap / 2, maxR:layout.gap, alpha:0.5, isBirthRing:true });
 }
@@ -14080,15 +13771,10 @@ function showElevatorFeedback(message) {
 function addElevatorBurst(body, direction) {
   const y = body.position.y + (direction < 0 ? ELEVATOR_HEIGHT / 2 : -ELEVATOR_HEIGHT / 2);
   for (let i = 0; i < 12; i++) {
-    particles.push({
-      x:body.position.x + (Math.random() - 0.5) * ELEVATOR_WIDTH * 0.82,
-      y,
-      vx:(Math.random() - 0.5) * 2.4,
-      vy:direction * (1.2 + Math.random() * 2.2),
-      size:2 + Math.random() * 2.5,
-      life:0.25 + Math.random() * 0.28,
-      color:i % 3 === 0 ? '#ffffff' : '#4de3ff'
-    });
+    particles.emit(
+      body.position.x + (Math.random() - 0.5) * ELEVATOR_WIDTH * 0.82, y, (Math.random() - 0.5) * 2.4, direction * (1.2 + Math.random() * 2.2),
+      0.25 + Math.random() * 0.28, i % 3 === 0 ? '#ffffff' : '#4de3ff', 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -14131,6 +13817,7 @@ function isBodyOnElevator(body, entry, platformY = entry.body.position.y) {
 }
 
 function updateElevators(timeScale = 1) {
+  if (!elevators.length) return;
   pruneElevators();
   elevators.forEach(entry => {
     const previousY = entry.body.position.y;
@@ -14241,15 +13928,10 @@ function addRecyclerBurst(position, color = '#62ffb0', count = 16, inward = fals
     const angle = Math.PI * 2 * i / count;
     const radius = inward ? 28 : 6;
     const speed = 1.4 + Math.random() * 2.8;
-    particles.push({
-      x:position.x + Math.cos(angle) * radius,
-      y:position.y + Math.sin(angle) * radius,
-      vx:Math.cos(angle) * speed * (inward ? -1 : 1),
-      vy:Math.sin(angle) * speed * (inward ? -1 : 1) - (inward ? 0 : 1),
-      size:2 + Math.random() * 2.5,
-      life:0.3 + Math.random() * 0.3,
-      color:i % 3 === 0 ? '#dfffee' : color
-    });
+    particles.emit(
+      position.x + Math.cos(angle) * radius, position.y + Math.sin(angle) * radius, Math.cos(angle) * speed * (inward ? -1 : 1), Math.sin(angle) * speed * (inward ? -1 : 1) - (inward ? 0 : 1),
+      0.3 + Math.random() * 0.3, i % 3 === 0 ? '#dfffee' : color, 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -14384,15 +14066,10 @@ function addRelayBurst(position, color, velocity) {
     : { x:0, y:-1 };
   for (let i = 0; i < 14; i++) {
     const spread = (i - 6.5) / 6.5;
-    particles.push({
-      x: position.x,
-      y: position.y,
-      vx: direction.x * (2 + Math.random() * 3) - direction.y * spread * 2,
-      vy: direction.y * (2 + Math.random() * 3) + direction.x * spread * 2,
-      size: 2 + Math.random() * 2.5,
-      life: 0.3 + Math.random() * 0.28,
-      color
-    });
+    particles.emit(
+      position.x, position.y, direction.x * (2 + Math.random() * 3) - direction.y * spread * 2, direction.y * (2 + Math.random() * 3) + direction.x * spread * 2,
+      0.3 + Math.random() * 0.28, color, 2 + Math.random() * 2.5
+    );
   }
 }
 
@@ -14539,15 +14216,10 @@ function addSnipBurst(point) {
   for (let i = 0; i < 16; i++) {
     const angle = (Math.PI * 2 * i) / 16;
     const speed = 1.5 + Math.random() * 3.5;
-    particles.push({
-      x: point.x,
-      y: point.y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      size: 2 + Math.random() * 2,
-      life: 0.25 + Math.random() * 0.3,
-      color: i % 2 === 0 ? '#ffdd55' : '#ff5577'
-    });
+    particles.emit(
+      point.x, point.y, Math.cos(angle) * speed, Math.sin(angle) * speed,
+      0.25 + Math.random() * 0.3, i % 2 === 0 ? '#ffdd55' : '#ff5577', 2 + Math.random() * 2
+    );
   }
   explosions.push({ x:point.x, y:point.y, r:4, maxR:38, alpha:0.65, isBirthRing:true });
 }
@@ -14689,7 +14361,10 @@ function onDown(e) {
       if (!ropeFirstBody) {
         ropeFirstBody = nearest;
         // Flash to indicate selection
-        particles.push({ x: nearest.position.x, y: nearest.position.y, vx:0, vy:-1, size:6, life:0.5, color:'#cc8844' });
+        particles.emit(
+          nearest.position.x, nearest.position.y, 0, -1,
+          0.5, '#cc8844', 6
+        );
         playSound(600, 0.1, 'sine', 0.08);
       } else if (nearest !== ropeFirstBody) {
         const rope = Constraint.create({
@@ -14702,7 +14377,10 @@ function onDown(e) {
         // Particles at both ends
         for (const b of [ropeFirstBody, nearest]) {
           for (let i = 0; i < 5; i++) {
-            particles.push({ x: b.position.x, y: b.position.y, vx:(Math.random()-0.5)*4, vy:(Math.random()-0.5)*4, size:3, life:0.4, color:'#cc8844' });
+            particles.emit(
+              b.position.x, b.position.y, (Math.random()-0.5)*4, (Math.random()-0.5)*4,
+              0.4, '#cc8844', 3
+            );
           }
         }
         playSound(400, 0.15, 'sine', 0.1);
@@ -15428,7 +15106,10 @@ canvas.addEventListener('touchmove', onMove, {passive:false});
 canvas.addEventListener('touchend', onUp, {passive:false});
 
 // ── COLLISION EVENTS ──
+const impactConfettiColors = ['#ff3399','#ffdd00','#00ff41','#0abdc6','#ff6600','#cc00ff','#ffffff','#ff3333'];
 Events.on(engine, 'collisionStart', (e) => {
+  let materialVoices = 0;
+  let impactBursts = 0;
   e.pairs.forEach(pair => {
     // Saw blades split loose standalone parts on contact without consuming the reusable machine.
     const sawBody = pair.bodyA.isSaw ? pair.bodyA : (pair.bodyB.isSaw ? pair.bodyB : null);
@@ -15468,13 +15149,10 @@ Events.on(engine, 'collisionStart', (e) => {
       for (let i = 0; i < 20; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 2 + Math.random() * 5;
-        particles.push({
-          x: targetBody.position.x, y: targetBody.position.y,
-          vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-          life: 0.4 + Math.random()*0.4,
-          color: ['#ff3333','#ffffff','#ffdd00','#ff6600'][Math.floor(Math.random()*4)],
-          size: 2 + Math.random()*4
-        });
+        particles.emit(
+          targetBody.position.x, targetBody.position.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+          0.4 + Math.random()*0.4, ['#ff3333','#ffffff','#ffdd00','#ff6600'][Math.floor(Math.random()*4)], 2 + Math.random()*4
+        );
       }
       // Remove target
       Composite.remove(world, targetBody);
@@ -15500,13 +15178,10 @@ Events.on(engine, 'collisionStart', (e) => {
       for (let i = 0; i < 12; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 2 + Math.random() * 5;
-        particles.push({
-          x: bumperBody.position.x, y: bumperBody.position.y,
-          vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-          life: 0.3 + Math.random()*0.3,
-          color: ['#ff3399','#ffdd00','#ffffff'][Math.floor(Math.random()*3)],
-          size: 2 + Math.random()*3
-        });
+        particles.emit(
+          bumperBody.position.x, bumperBody.position.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+          0.3 + Math.random()*0.3, ['#ff3399','#ffdd00','#ffffff'][Math.floor(Math.random()*3)], 2 + Math.random()*3
+        );
       }
       shakeIntensity = Math.max(shakeIntensity, 5);
     }
@@ -15522,14 +15197,10 @@ Events.on(engine, 'collisionStart', (e) => {
       playSound(600, 0.1, 'sine', 0.08);
       // Spring particles
       for (let i = 0; i < 10; i++) {
-        particles.push({
-          x: bouncedBody.position.x + (Math.random()-0.5)*40,
-          y: trampBody.position.y - 5,
-          vx: (Math.random()-0.5)*3, vy: -(2 + Math.random()*4),
-          life: 0.4 + Math.random()*0.3,
-          color: ['#00ff99','#66ffcc','#ffffff'][Math.floor(Math.random()*3)],
-          size: 2 + Math.random()*2
-        });
+        particles.emit(
+          bouncedBody.position.x + (Math.random()-0.5)*40, trampBody.position.y - 5, (Math.random()-0.5)*3, -(2 + Math.random()*4),
+          0.4 + Math.random()*0.3, ['#00ff99','#66ffcc','#ffffff'][Math.floor(Math.random()*3)], 2 + Math.random()*2
+        );
       }
       shakeIntensity = Math.max(shakeIntensity, 4);
     }
@@ -15544,11 +15215,10 @@ Events.on(engine, 'collisionStart', (e) => {
         // Yellow particles
         for (let i = 0; i < 6; i++) {
           const angle = Math.random() * Math.PI * 2;
-          particles.push({
-            x: duckBody.position.x, y: duckBody.position.y,
-            vx: Math.cos(angle)*2, vy: Math.sin(angle)*2 - 1,
-            life: 0.4, color: '#ffdd00', size: 2 + Math.random()*2
-          });
+          particles.emit(
+            duckBody.position.x, duckBody.position.y, Math.cos(angle)*2, Math.sin(angle)*2 - 1,
+            0.4, '#ffdd00', 2 + Math.random()*2
+          );
         }
       }
     }
@@ -15557,7 +15227,7 @@ Events.on(engine, 'collisionStart', (e) => {
     const balloonBody = pair.bodyA.isBalloon ? pair.bodyA : (pair.bodyB.isBalloon ? pair.bodyB : null);
     const balloonHitter = balloonBody === pair.bodyA ? pair.bodyB : pair.bodyA;
     if (balloonBody && balloonHitter && !balloonHitter.isStatic) {
-      const balloonRelVel = getRelativeVelocity(balloonBody, balloonHitter);
+      const balloonRelVel = pair.impactSpeed ?? getRelativeVelocity(balloonBody, balloonHitter);
       if (balloonRelVel > BALLOON_POP_REL_VELOCITY) {
         popBalloon(balloonBody, balloonRelVel);
         return;
@@ -15568,7 +15238,7 @@ Events.on(engine, 'collisionStart', (e) => {
     const wallBody = pair.bodyA.label === 'wall' ? pair.bodyA : (pair.bodyB.label === 'wall' ? pair.bodyB : null);
     const impactBody = wallBody === pair.bodyA ? pair.bodyB : pair.bodyA;
     if (wallBody && impactBody && !impactBody.isStatic) {
-      const impactSpeed = Math.sqrt(impactBody.velocity.x*impactBody.velocity.x + impactBody.velocity.y*impactBody.velocity.y);
+      const impactSpeed = pair.impactSpeed ?? impactBody.speed;
       if (impactSpeed > 6) {
         const dustCount = Math.min(Math.floor(impactSpeed * 1.5), 20);
         const contact = pair.collision.supports && pair.collision.supports[0] ? pair.collision.supports[0] : impactBody.position;
@@ -15577,21 +15247,15 @@ Events.on(engine, 'collisionStart', (e) => {
         for (let d = 0; d < dustCount; d++) {
           const angle = Math.random() * Math.PI; // upward arc
           const speed = 1 + Math.random() * 3;
-          particles.push({
-            x: dustX + (Math.random()-0.5)*20,
-            y: dustY,
-            vx: Math.cos(angle - Math.PI/2) * speed * (Math.random() > 0.5 ? 1 : -1),
-            vy: -Math.abs(Math.sin(angle)) * speed,
-            life: 0.4 + Math.random()*0.6,
-            color: ['#443322','#665544','#887766','#aa9988'][Math.floor(Math.random()*4)],
-            size: 2 + Math.random()*4,
-            isDust: true
-          });
+          particles.emit(
+            dustX + (Math.random()-0.5)*20, dustY, Math.cos(angle - Math.PI/2) * speed * (Math.random() > 0.5 ? 1 : -1), -Math.abs(Math.sin(angle)) * speed,
+            0.4 + Math.random()*0.6, ['#443322','#665544','#887766','#aa9988'][Math.floor(Math.random()*4)], 2 + Math.random()*4, ChaosParticles.DUST
+          );
         }
       }
     }
 
-    const relVel = getRelativeVelocity(pair.bodyA, pair.bodyB);
+    const relVel = pair.impactSpeed ?? getRelativeVelocity(pair.bodyA, pair.bodyB);
     if (relVel > 2) {
       // Spark particles at collision point
       const contact = pair.collision.supports && pair.collision.supports[0]
@@ -15603,13 +15267,10 @@ Events.on(engine, 'collisionStart', (e) => {
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 1 + Math.random() * 3;
-        particles.push({
-          x: px, y: py,
-          vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-          life: 0.2 + Math.random()*0.3,
-          color: '#00ff41',
-          size: 1 + Math.random()*2
-        });
+        particles.emit(
+          px, py, Math.cos(angle)*speed, Math.sin(angle)*speed,
+          0.2 + Math.random()*0.3, '#00ff41', 1 + Math.random()*2
+        );
       }
       // Block shattering on hard impact
       if (relVel > 9 && !pair.bodyA.isPressPart && !pair.bodyB.isPressPart) {
@@ -15622,7 +15283,8 @@ Events.on(engine, 'collisionStart', (e) => {
       }
 
       // Material-based impact sounds
-      if (relVel > 3) {
+      if (relVel > 3 && materialVoices < 16) {
+        materialVoices++;
         const matA = pair.bodyA.material || 'default';
         const matB = pair.bodyB.material || 'default';
         playImpactSound(matA, matB, relVel);
@@ -15642,22 +15304,17 @@ Events.on(engine, 'collisionStart', (e) => {
       registerImpactCombo(relVel, px, py);
 
       // 🎉 CONFETTI BURST on hard impacts!
-      if (relVel > 8) {
-        hapticThrottled([10]);
+      if (relVel > 8 && impactBursts < 32) {
+        impactBursts++;
+        hapticThrottled(impactHaptic);
         const confettiCount = Math.min(Math.floor(relVel * 2), 30);
-        const confettiColors = ['#ff3399','#ffdd00','#00ff41','#0abdc6','#ff6600','#cc00ff','#ffffff','#ff3333'];
         for (let c = 0; c < confettiCount; c++) {
           const angle = Math.random() * Math.PI * 2;
           const speed = 2 + Math.random() * 6;
-          particles.push({
-            x: px, y: py,
-            vx: Math.cos(angle)*speed,
-            vy: Math.sin(angle)*speed - 2, // bias upward for celebration feel
-            life: 0.8 + Math.random()*1.2,
-            color: confettiColors[Math.floor(Math.random()*confettiColors.length)],
-            size: 2 + Math.random()*4,
-            isConfetti: true
-          });
+          particles.emit(
+            px, py, Math.cos(angle)*speed, Math.sin(angle)*speed - 2,
+            0.8 + Math.random()*1.2, impactConfettiColors[Math.floor(Math.random()*impactConfettiColors.length)], 2 + Math.random()*4, ChaosParticles.CONFETTI
+          );
         }
         // Impact flash
         explosions.push({ x:px, y:py, r:0, maxR: relVel * 5, alpha: 0.6 });
@@ -15673,6 +15330,39 @@ Events.on(engine, 'collisionStart', (e) => {
 
 // ── RENDERING ──
 let machinePartRenderer = null, machineRigRenderer = null;
+function makeGlowSprite(color) {
+  const sprite = document.createElement('canvas');
+  sprite.width = sprite.height = 64;
+  const paint = sprite.getContext('2d');
+  const gradient = paint.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gradient.addColorStop(0, color);
+  gradient.addColorStop(1, 'transparent');
+  paint.fillStyle = gradient;
+  paint.fillRect(0, 0, 64, 64);
+  return sprite;
+}
+const speedGlows = ['#ffff0052', '#ffaa0066', '#ff35007a', '#ffffff80'].map(makeGlowSprite);
+const birthFlashSprite = makeGlowSprite('#ffffff');
+const discoSparkColors = Array.from({ length: 360 }, (_, hue) => {
+  const sector = hue / 60;
+  const shade = 0.6 * (1 - Math.abs(sector % 2 - 1));
+  const rgb = sector < 1 ? [0.6, shade, 0] : sector < 2 ? [shade, 0.6, 0] :
+    sector < 3 ? [0, 0.6, shade] : sector < 4 ? [0, shade, 0.6] :
+    sector < 5 ? [shade, 0, 0.6] : [0.6, 0, shade];
+  return '#' + rgb.map(channel => Math.round((channel + 0.4) * 255).toString(16).padStart(2, '0')).join('');
+});
+const birthRingSprite = document.createElement('canvas');
+birthRingSprite.width = birthRingSprite.height = 96;
+{
+  const paint = birthRingSprite.getContext('2d');
+  paint.strokeStyle = '#ffffff';
+  paint.shadowColor = '#00ff41';
+  paint.shadowBlur = 10;
+  paint.lineWidth = 2;
+  paint.beginPath();
+  paint.arc(48, 48, 37, 0, Math.PI * 2);
+  paint.stroke();
+}
 function drawBody(b) {
   const r = b.render || {};
   const type = r.type || 'default';
@@ -17667,64 +17357,40 @@ function drawRopes() {
   }
 }
 
-function drawParticles(dt) {
+function drawParticles() {
+  const { colors, DUST, CONFETTI, FLASH, STRING } = ChaosParticles;
+  const { x, y, life, size, spin, style, paletteIndex } = particles;
   for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    p.x += p.vx;
-    p.y += p.vy;
-    p.vy += 0.1; // gravity on particles
-    p.life -= dt;
-    if (p.life <= 0) { particles.splice(i, 1); continue; }
-    ctx.globalAlpha = Math.min(1, p.life * 2);
-    ctx.fillStyle = p.color;
-
-    if (p.isDust) {
-      // Dust: soft round puffs that expand and fade
-      p.vx *= 0.96; // air drag
-      p.vy *= 0.95;
-      p.size += 0.15; // expand as it dissipates
+    const px = x[i], py = y[i], s = size[i], mode = style[i];
+    if (px + s * 3 < 0 || px - s * 3 > canvas.width || py + s * 3 < 0 || py - s * 3 > canvas.height) continue;
+    ctx.globalAlpha = Math.min(1, life[i] * 2);
+    ctx.fillStyle = colors[paletteIndex[i]];
+    if (mode === DUST) {
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
-      ctx.fillStyle = p.color;
+      ctx.arc(px, py, s, 0, Math.PI * 2);
       ctx.fill();
-    } else if (p.isConfetti) {
-      // Confetti: tumbling rectangles that flutter
-      p.vx *= 0.99; // air drag
-      p.vy += Math.sin(p.x * 0.1) * 0.03; // flutter
-      if (!p.spin) p.spin = Math.random() * Math.PI * 2;
-      p.spin += 0.15;
+    } else if (mode === CONFETTI) {
       ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.spin);
-      const w = p.size * 1.5;
-      const h = p.size * 0.7;
-      ctx.fillRect(-w/2, -h/2, w, h);
+      ctx.translate(px, py);
+      ctx.rotate(spin[i]);
+      ctx.fillRect(-s * 0.75, -s * 0.35, s * 1.5, s * 0.7);
       ctx.restore();
-    } else if (p.isBirthFlash) {
-      // Bright sparkle that fades
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowColor = '#ffffff';
-      ctx.shadowBlur = 8;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * (p.life / 0.4), 0, Math.PI*2);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-    } else if (p.isBalloonString) {
-      // Small falling string curls after a balloon pop.
-      p.vx *= 0.98;
-      p.spin += 0.08;
+    } else if (mode === FLASH) {
+      const radius = s * (life[i] / 0.4) + 6;
+      ctx.drawImage(birthFlashSprite, px - radius, py - radius, radius * 2, radius * 2);
+    } else if (mode === STRING) {
       ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.spin);
-      ctx.strokeStyle = p.color;
+      ctx.translate(px, py);
+      ctx.rotate(spin[i]);
+      ctx.strokeStyle = colors[paletteIndex[i]];
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(0, -p.size * 3);
-      ctx.quadraticCurveTo(p.size, 0, 0, p.size * 3);
+      ctx.moveTo(0, -s * 3);
+      ctx.quadraticCurveTo(s, 0, 0, s * 3);
       ctx.stroke();
       ctx.restore();
     } else {
-      ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
+      ctx.fillRect(px - s / 2, py - s / 2, s, s);
     }
   }
   ctx.globalAlpha = 1;
@@ -17760,14 +17426,8 @@ function drawExplosions(dt) {
     if (ex.isBirthRing) {
       // White expanding ring for spawn effect
       ctx.globalAlpha = ex.alpha * 0.7;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.shadowColor = '#00ff41';
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI*2);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+      const radius = ex.r * (48 / 37);
+      ctx.drawImage(birthRingSprite, ex.x - radius, ex.y - radius, radius * 2, radius * 2);
       ex.alpha -= dt * 1.5; // fade faster
     } else {
       ctx.globalAlpha = ex.alpha * 0.4;
@@ -20197,47 +19857,49 @@ function drawTripwires(timestamp) {
 
 // ── MAIN LOOP ──
 let lastTime = 0;
+let gameAccumulator = 0;
+let renderedObjectCount = -1;
+let prunedWorldVersion = -1;
+const renderState = { bodies: null, particles, trails };
 
-function loop(timestamp) {
-  requestAnimationFrame(loop);
-  if (document.getElementById('save-confirm').open) {
-    lastTime = timestamp;
-    return;
-  }
+function tickSandbox(timestamp) {
+  const dt = Matter.STEP_MS / 1000;
+  engine.forceScale = paused ? 0 : (timeWarpActive || sloMoActive) ? 0.2 : 1;
   runPendingPhysicsActions(timestamp);
-  const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
-  lastTime = timestamp;
-  pruneStruts();
-  pruneBreaklinks();
-  pruneDampers();
-  pruneTorsions();
-  prunePulleys();
-  pruneOnewayGates();
-  pruneSyrupPools();
-  pruneKeels();
-  pruneCams();
-  pruneHoppers();
-  pruneRacks();
-  pruneLatches();
-  pruneClutches();
-  pruneHinges();
-  pruneSprings();
-  pruneWelds();
-  pruneTethers();
-  prunePivots();
-  pruneWebTraps();
-  prunePinwheels();
-  pruneSaws();
-  pruneFunnels();
-  pruneSieves();
-  pruneCatapults();
-  prunePresses();
-  pruneZiplines();
-  pruneRails();
-  pruneWinches();
-  pruneElevators();
-  pruneRatchets();
-  pruneHatches();
+  if (prunedWorldVersion !== world.version) {
+    pruneStruts();
+    pruneBreaklinks();
+    pruneDampers();
+    pruneTorsions();
+    prunePulleys();
+    pruneOnewayGates();
+    pruneSyrupPools();
+    pruneKeels();
+    pruneCams();
+    pruneHoppers();
+    pruneRacks();
+    pruneLatches();
+    pruneClutches();
+    pruneHinges();
+    pruneSprings();
+    pruneWelds();
+    pruneTethers();
+    prunePivots();
+    pruneWebTraps();
+    prunePinwheels();
+    pruneSaws();
+    pruneFunnels();
+    pruneSieves();
+    pruneCatapults();
+    prunePresses();
+    pruneZiplines();
+    pruneRails();
+    pruneWinches();
+    pruneElevators();
+    pruneRatchets();
+    pruneHatches();
+    prunedWorldVersion = world.version;
+  }
 
   // Smooth gravity transition (skip during anti-grav pulse and gravity flip)
   if (!antiGravActive && gravityAngle === 0) {
@@ -20255,7 +19917,7 @@ function loop(timestamp) {
   }
 
   // Flippers snap to their fired angle, then spring back to rest.
-  flippers = flippers.filter(f => {
+  if (flippers.length) flippers = flippers.filter(f => {
     if (!Composite.get(world, f.body.id, 'body')) return false;
     const active = f.activeFrames > 0;
     if (active && !paused) f.activeFrames--;
@@ -20326,15 +19988,10 @@ function loop(timestamp) {
     engine.gravity.y = -0.5; // reversed gravity
     // Floating sparkle particles
     if (antiGravTimer % 8 === 0) {
-      particles.push({
-        x: Math.random() * canvas.width,
-        y: canvas.height * 0.6 + Math.random() * canvas.height * 0.4,
-        vx: (Math.random()-0.5)*1.5,
-        vy: -(1 + Math.random()*3),
-        life: 0.6 + Math.random()*0.6,
-        color: ['#0abdc6','#cc00ff','#00ff41'][Math.floor(Math.random()*3)],
-        size: 1 + Math.random()*2
-      });
+      particles.emit(
+        Math.random() * canvas.width, canvas.height * 0.6 + Math.random() * canvas.height * 0.4, (Math.random()-0.5)*1.5, -(1 + Math.random()*3),
+        0.6 + Math.random()*0.6, ['#0abdc6','#cc00ff','#00ff41'][Math.floor(Math.random()*3)], 1 + Math.random()*2
+      );
     }
     if (antiGravTimer <= 0) {
       antiGravActive = false;
@@ -20388,13 +20045,10 @@ function loop(timestamp) {
       for (let i = 0; i < 50; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 3 + Math.random() * 8;
-        particles.push({
-          x: blackHolePos.x, y: blackHolePos.y,
-          vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-          life: 0.5 + Math.random()*1,
-          color: ['#9900ff','#6600cc','#cc00ff','#0abdc6','#ffffff'][Math.floor(Math.random()*5)],
-          size: 2 + Math.random()*4
-        });
+        particles.emit(
+          blackHolePos.x, blackHolePos.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+          0.5 + Math.random()*1, ['#9900ff','#6600cc','#cc00ff','#0abdc6','#ffffff'][Math.floor(Math.random()*5)], 2 + Math.random()*4
+        );
       }
     }
   }
@@ -20456,13 +20110,10 @@ function loop(timestamp) {
           for (let i = 0; i < 10; i++) {
             const angle = Math.random() * Math.PI * 2;
             const spd = 1 + Math.random() * 3;
-            particles.push({
-              x: other.x, y: other.y,
-              vx: Math.cos(angle)*spd, vy: Math.sin(angle)*spd,
-              life: 0.3 + Math.random()*0.3,
-              color: other.color,
-              size: 2 + Math.random()*2
-            });
+            particles.emit(
+              other.x, other.y, Math.cos(angle)*spd, Math.sin(angle)*spd,
+              0.3 + Math.random()*0.3, other.color, 2 + Math.random()*2
+            );
           }
           playSound(1000 + Math.random()*500, 0.1, 'sine', 0.06);
           break; // only teleport through one portal per frame
@@ -20531,12 +20182,10 @@ function loop(timestamp) {
     if (vortexTimer % 6 === 0) {
       const a = (performance.now()/200) + Math.random()*Math.PI*2;
       const d = 20 + Math.random()*80;
-      particles.push({
-        x: vortexCenter.x + Math.cos(a)*d, y: vortexCenter.y + Math.sin(a)*d,
-        vx: Math.cos(a+Math.PI/2)*2, vy: Math.sin(a+Math.PI/2)*2,
-        life: 0.5, color: ['#ff00ff','#cc00ff','#ff66cc'][Math.floor(Math.random()*3)],
-        size: 1 + Math.random()*2
-      });
+      particles.emit(
+        vortexCenter.x + Math.cos(a)*d, vortexCenter.y + Math.sin(a)*d, Math.cos(a+Math.PI/2)*2, Math.sin(a+Math.PI/2)*2,
+        0.5, ['#ff00ff','#cc00ff','#ff66cc'][Math.floor(Math.random()*3)], 1 + Math.random()*2
+      );
     }
     if (vortexTimer <= 0) {
       vortexActive = false;
@@ -20575,15 +20224,10 @@ function loop(timestamp) {
     if (tornadoTimer % 3 === 0) {
       const angle = Math.random() * Math.PI * 2;
       const d = Math.random() * 60;
-      particles.push({
-        x: tornadoX + Math.cos(angle)*d,
-        y: tornadoY + Math.sin(angle)*d - Math.random()*80,
-        vx: Math.cos(angle+Math.PI/2)*3 + tornadoDir,
-        vy: -(1 + Math.random()*3),
-        life: 0.5 + Math.random()*0.5,
-        color: ['#ff8800','#ffaa33','#cc6600','#886633'][Math.floor(Math.random()*4)],
-        size: 1 + Math.random()*3
-      });
+      particles.emit(
+        tornadoX + Math.cos(angle)*d, tornadoY + Math.sin(angle)*d - Math.random()*80, Math.cos(angle+Math.PI/2)*3 + tornadoDir, -(1 + Math.random()*3),
+        0.5 + Math.random()*0.5, ['#ff8800','#ffaa33','#cc6600','#886633'][Math.floor(Math.random()*4)], 1 + Math.random()*3
+      );
     }
     if (tornadoTimer % 8 === 0) shakeIntensity = Math.max(shakeIntensity, 4);
     if (tornadoTimer <= 0) {
@@ -20602,15 +20246,14 @@ function loop(timestamp) {
       const allBodies = Composite.allBodies(world);
       allBodies.forEach(b => {
         if (b._wasFrozen) {
-          b.isStatic = false;
+          Body.setStatic(b, false);
           b._wasFrozen = false;
           const saved = frozenVelocities.get(b.id);
           if (saved) {
             Body.setVelocity(b, { x: saved.vx, y: saved.vy });
             Body.setAngularVelocity(b, saved.av);
           }
-          // Wake it up
-          Body.setStatic(b, false);
+          Matter.Sleeping.set(b, false);
         }
       });
       frozenVelocities.clear();
@@ -20619,14 +20262,10 @@ function loop(timestamp) {
       playSound(600, 0.2, 'sine', 0.1);
       // Thaw burst particles
       for (let i = 0; i < 30; i++) {
-        particles.push({
-          x: Math.random() * canvas.width,
-          y: Math.random() * canvas.height,
-          vx: (Math.random()-0.5)*4, vy: (Math.random()-0.5)*4,
-          life: 0.5 + Math.random()*0.5,
-          color: ['#00ddff','#ffffff'][Math.floor(Math.random()*2)],
-          size: 2 + Math.random()*3
-        });
+        particles.emit(
+          Math.random() * canvas.width, Math.random() * canvas.height, (Math.random()-0.5)*4, (Math.random()-0.5)*4,
+          0.5 + Math.random()*0.5, ['#00ddff','#ffffff'][Math.floor(Math.random()*2)], 2 + Math.random()*3
+        );
       }
     }
   }
@@ -20678,15 +20317,10 @@ function loop(timestamp) {
       // Wind particles from fans
       if (timestamp % 80 < 16) {
         fans.forEach(fan => {
-          particles.push({
-            x: fan.position.x + (Math.random()-0.5)*40,
-            y: fan.position.y - 20,
-            vx: (Math.random()-0.5)*1.5,
-            vy: -(3 + Math.random()*4),
-            life: 0.4 + Math.random()*0.4,
-            color: '#66ddff',
-            size: 1 + Math.random()*2
-          });
+          particles.emit(
+            fan.position.x + (Math.random()-0.5)*40, fan.position.y - 20, (Math.random()-0.5)*1.5, -(3 + Math.random()*4),
+            0.4 + Math.random()*0.4, '#66ddff', 1 + Math.random()*2
+          );
         });
       }
     }
@@ -20732,12 +20366,10 @@ function loop(timestamp) {
       for (let i = 0; i < 60; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 3 + Math.random() * 6;
-        particles.push({
-          x: canvas.width/2, y: canvas.height/2,
-          vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-          life: 1 + Math.random(), color: ['#ffdd00','#ff3333','#00ff41','#ffffff'][Math.floor(Math.random()*4)],
-          size: 3 + Math.random()*4
-        });
+        particles.emit(
+          canvas.width/2, canvas.height/2, Math.cos(angle)*speed, Math.sin(angle)*speed,
+          1 + Math.random(), ['#ffdd00','#ff3333','#00ff41','#ffffff'][Math.floor(Math.random()*4)], 3 + Math.random()*4
+        );
       }
     }
     if (targetClearedTimer > 0) targetClearedTimer--;
@@ -20764,13 +20396,10 @@ function loop(timestamp) {
         // Pop particles
         for (let i = 0; i < 6; i++) {
           const angle = Math.random() * Math.PI * 2;
-          particles.push({
-            x: target.position.x, y: target.position.y,
-            vx: Math.cos(angle)*2, vy: Math.sin(angle)*2 - 2,
-            life: 0.3 + Math.random()*0.3,
-            color: ['#ffdd00','#ffffff','#ff8800'][Math.floor(Math.random()*3)],
-            size: 2 + Math.random()*2
-          });
+          particles.emit(
+            target.position.x, target.position.y, Math.cos(angle)*2, Math.sin(angle)*2 - 2,
+            0.3 + Math.random()*0.3, ['#ffdd00','#ffffff','#ff8800'][Math.floor(Math.random()*3)], 2 + Math.random()*2
+          );
         }
         if (popcornTimer % 30 === 0) playSound(600 + Math.random()*600, 0.06, 'sine', 0.06);
       }
@@ -20868,69 +20497,67 @@ function loop(timestamp) {
     updatePresses(timeScale);
     updateGearboxes();
     updateWinches(timeScale);
-    Engine.update(engine, (1000/60) * timeScale);
+    engine.forceScale = 1;
+    Engine.update(engine, Matter.STEP_MS * timeScale);
     updateTripwires();
     updateZiplines(timeScale);
     updateRails();
     updateRatchets();
   }
+  engine.forceScale = 1;
+}
 
-  // Update object count
+function updateMotionTrails(allBodies) {
+  // Keep a stable group of trails on crowded Canvas scenes. Every body
+  // still steps and draws, and fast objects retain their speed cues.
+  const stride = Math.ceil(allBodies.length / TRAIL_BODY_BUDGET);
+  for (const body of allBodies) {
+    const trail = Body.trail(body);
+    if (body.isStatic || body.speed <= 5 || body.id % stride !== 0) {
+      if (trail.length > 0) trail.length--;
+      continue;
+    }
+    const { x, y } = body.position;
+    const r = body.render;
+    const size = (r.radius || r.size || r.outerR || 15) * (body.resizeScale || 1);
+    trails.emit(x, y, 0, 0, 0.3, r.color || '#00ff41', size * 0.6,
+      ChaosParticles.TRAIL, 0, Math.min(body.speed / 20, 0.7));
+    trail.head = (trail.head + 1) % TRAIL_LENGTH;
+    trail.x[trail.head] = x;
+    trail.y[trail.head] = y;
+    trail.length = Math.min(trail.length + 1, TRAIL_LENGTH);
+  }
+}
+
+function loop(timestamp) {
+  requestAnimationFrame(loop);
+  if (!engine.ready || saveConfirmDialog.open) {
+    lastTime = timestamp;
+    gameAccumulator = 0;
+    return;
+  }
+  const elapsed = Math.max(0, Math.min(timestamp - lastTime, 50));
+  const dt = elapsed / 1000;
+  lastTime = timestamp;
+  gameAccumulator += elapsed;
+  let ticks = 0;
+  while (gameAccumulator + 0.000001 >= Matter.STEP_MS && ticks < Matter.MAX_STEPS) {
+    gameAccumulator -= Matter.STEP_MS;
+    tickSandbox(timestamp);
+    if (!paused) updateMotionTrails(Composite.allBodies(world));
+    ticks++;
+  }
+
   const allBodies = Composite.allBodies(world);
-  const objectCount = allBodies.filter(b => !b.isStatic || b.isAnchored).length;
-  document.getElementById('obj-count').textContent = objectCount;
+  let objectCount = 0;
+  for (const body of allBodies) if (!body.isStatic || body.isAnchored) objectCount++;
+  if (objectCount !== renderedObjectCount) {
+    renderedObjectCount = objectCount;
+    objectCountDisplay.textContent = objectCount;
+  }
   updateSpawnPopAnimations(timestamp);
-
-  // Record trails for fast-moving objects
-  allBodies.forEach(b => {
-    if (b.isStatic) return;
-    const speed = Math.sqrt(b.velocity.x * b.velocity.x + b.velocity.y * b.velocity.y);
-    if (speed > 5) {
-      const r = b.render || {};
-      const trailColor = r.color || '#00ff41';
-      const trailSize = r.radius || r.size || r.outerR || 15;
-      trails.push({
-        x: b.position.x,
-        y: b.position.y,
-        size: trailSize * 0.6,
-        color: trailColor,
-        alpha: Math.min(speed / 20, 0.7),
-        life: 0.3
-      });
-    }
-  });
-  // Decay trails
-  for (let i = trails.length - 1; i >= 0; i--) {
-    trails[i].life -= dt;
-    trails[i].alpha *= 0.92;
-    if (trails[i].life <= 0 || trails[i].alpha < 0.02) {
-      trails.splice(i, 1);
-    }
-  }
-
-  // Per-body line trails (speed trails feature)
-  const TRAIL_SPEED_THRESHOLD = 5;
-  const MAX_TRAIL_LEN = 12;
-  allBodies.forEach(b => {
-    if (b.isStatic) return;
-    const speed = Math.sqrt(b.velocity.x*b.velocity.x + b.velocity.y*b.velocity.y);
-    if (speed > TRAIL_SPEED_THRESHOLD) {
-      if (!bodyTrails.has(b.id)) bodyTrails.set(b.id, []);
-      const trail = bodyTrails.get(b.id);
-      trail.unshift({ x: b.position.x, y: b.position.y });
-      if (trail.length > MAX_TRAIL_LEN) trail.pop();
-    } else {
-      const trail = bodyTrails.get(b.id);
-      if (trail) {
-        trail.pop();
-        if (trail.length === 0) bodyTrails.delete(b.id);
-      }
-    }
-  });
-  // Cleanup trails for removed bodies
-  for (const [id] of bodyTrails) {
-    if (!allBodies.find(b => b.id === id)) bodyTrails.delete(id);
-  }
+  particles.update(dt);
+  trails.update(dt);
 
   // ── RENDER ──
   ctx.save();
@@ -20949,40 +20576,39 @@ function loop(timestamp) {
   // Tap ripples
   drawRipples(dt);
 
-  // Trails (afterimages - dot system)
-  trails.forEach(t => {
-    ctx.globalAlpha = t.alpha;
+  // Trails draw below the objects.
+  const trailColors = ChaosParticles.colors;
+  for (let i = 0; i < trails.length; i++) {
+    const x = trails.x[i], y = trails.y[i], size = trails.size[i];
+    ctx.globalAlpha = trails.alpha[i];
+    ctx.fillStyle = trailColors[trails.paletteIndex[i]];
     ctx.beginPath();
-    ctx.arc(t.x, t.y, t.size, 0, Math.PI * 2);
-    ctx.fillStyle = t.color;
+    ctx.arc(x, y, size, 0, Math.PI * 2);
     ctx.fill();
-    // Glow ring
+    ctx.globalAlpha *= 0.135;
     ctx.beginPath();
-    ctx.arc(t.x, t.y, t.size * 1.4, 0, Math.PI * 2);
-    ctx.fillStyle = t.color + '22';
+    ctx.arc(x, y, size * 1.4, 0, Math.PI * 2);
     ctx.fill();
-  });
-  ctx.globalAlpha = 1;
+  }
 
-  // Per-body speed trail lines
-  bodyTrails.forEach((trail, bodyId) => {
-    if (trail.length < 2) return;
-    const b = allBodies.find(b2 => b2.id === bodyId);
-    const color = b?.render?.color || '#00ff41';
-    ctx.lineCap = 'round';
+  ctx.lineCap = 'round';
+  for (const body of allBodies) {
+    const trail = Body.trail(body);
+    if (trail.length < 2) continue;
+    ctx.strokeStyle = body.render.color || '#00ff41';
     for (let i = 0; i < trail.length - 1; i++) {
-      const alpha = (1 - i / trail.length) * 0.55;
-      const lineWidth = Math.max(1, (1 - i / trail.length) * 4);
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = lineWidth;
+      const fraction = 1 - i / trail.length;
+      const from = (trail.head - i + TRAIL_LENGTH) % TRAIL_LENGTH;
+      const to = (from + TRAIL_LENGTH - 1) % TRAIL_LENGTH;
+      ctx.globalAlpha = fraction * 0.55;
+      ctx.lineWidth = Math.max(1, fraction * 4);
       ctx.beginPath();
-      ctx.moveTo(trail[i].x, trail[i].y);
-      ctx.lineTo(trail[i+1].x, trail[i+1].y);
+      ctx.moveTo(trail.x[from], trail.y[from]);
+      ctx.lineTo(trail.x[to], trail.y[to]);
       ctx.stroke();
     }
-    ctx.globalAlpha = 1;
-  });
+  }
+  ctx.globalAlpha = 1;
 
   // Walls
   drawWalls();
@@ -20990,30 +20616,19 @@ function loop(timestamp) {
   // Constraints (car axles)
   drawConstraints();
 
-  // Speed glow on fast objects
-  allBodies.forEach(b => {
-    if (b.isStatic) return;
-    const spd = Math.sqrt(b.velocity.x*b.velocity.x + b.velocity.y*b.velocity.y);
-    if (spd > 5) {
-      const intensity = Math.min((spd - 5) / 15, 1); // 0 at 5, 1 at 20
-      const glowR = (b.render?.radius || b.render?.size || b.render?.outerR || 20) * (1.5 + intensity * 1.5);
-      // Color: yellow → orange → red → white
-      let glowColor;
-      if (intensity < 0.33) glowColor = `rgba(255,255,0,${0.15 + intensity * 0.4})`;
-      else if (intensity < 0.66) glowColor = `rgba(255,${Math.floor(165 - (intensity-0.33)*300)},0,${0.2 + intensity * 0.3})`;
-      else if (intensity < 0.9) glowColor = `rgba(255,${Math.floor(50 - (intensity-0.66)*100)},0,${0.25 + intensity * 0.25})`;
-      else glowColor = `rgba(255,255,255,${0.3 + intensity * 0.2})`;
-      // Pulsing
-      const pulse = 0.8 + Math.sin(performance.now() / 100 + b.id) * 0.2;
-      const grd = ctx.createRadialGradient(b.position.x, b.position.y, 0, b.position.x, b.position.y, glowR * pulse);
-      grd.addColorStop(0, glowColor);
-      grd.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.beginPath();
-      ctx.arc(b.position.x, b.position.y, glowR * pulse, 0, Math.PI*2);
-      ctx.fillStyle = grd;
-      ctx.fill();
-    }
-  });
+  // Pre-rasterized radial glows avoid building a gradient for every moving part.
+  const trailStride = Math.ceil(allBodies.length / TRAIL_BODY_BUDGET);
+  for (const body of allBodies) {
+    if (body.isStatic || body.speed <= 5 || body.id % trailStride !== 0) continue;
+    const intensity = Math.min((body.speed - 5) / 15, 1);
+    const r = body.render;
+    const radius = (r.radius || r.size || r.outerR || 20) * (body.resizeScale || 1) *
+      (1.5 + intensity * 1.5) * (0.8 + Math.sin(timestamp / 100 + body.id) * 0.2);
+    const sprite = speedGlows[Math.min(3, Math.floor(intensity * 4))];
+    ctx.globalAlpha = 0.3 + intensity * 0.7;
+    ctx.drawImage(sprite, body.position.x - radius, body.position.y - radius, radius * 2, radius * 2);
+  }
+  ctx.globalAlpha = 1;
 
   // Magnet field lines
   magnets.forEach(mag => {
@@ -21102,7 +20717,7 @@ function loop(timestamp) {
   // Effects
   drawRopes();
   drawExplosions(dt);
-  drawParticles(dt);
+  drawParticles();
   drawSlingshot();
   drawDrawing();
   // Black hole visual
@@ -21290,15 +20905,10 @@ function loop(timestamp) {
     ctx.textAlign = 'left';
     // Floating clock particles
     if (timeWarpTimer % 12 === 0) {
-      particles.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        vx: (Math.random()-0.5)*0.5,
-        vy: (Math.random()-0.5)*0.5,
-        life: 1.5,
-        color: '#cc00ff',
-        size: 1 + Math.random()*2
-      });
+      particles.emit(
+        Math.random() * canvas.width, Math.random() * canvas.height, (Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5,
+        1.5, '#cc00ff', 1 + Math.random()*2
+      );
     }
   }
 
@@ -21383,12 +20993,10 @@ function loop(timestamp) {
     ctx.textAlign = 'left';
     // Floating ice crystals
     if (freezeTimer % 10 === 0) {
-      particles.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        vx: (Math.random()-0.5)*0.5, vy: -(0.5 + Math.random()),
-        life: 1.5, color: '#aaeeff', size: 1 + Math.random()*2
-      });
+      particles.emit(
+        Math.random() * canvas.width, Math.random() * canvas.height, (Math.random()-0.5)*0.5, -(0.5 + Math.random()),
+        1.5, '#aaeeff', 1 + Math.random()*2
+      );
     }
   }
 
@@ -21508,35 +21116,25 @@ function loop(timestamp) {
     ctx.textAlign = 'left';
   }
 
+
   // Fire trails on very fast objects
-  {
-    const fireThreshold = 10;
-    const dynBodies2 = allBodies.filter(b => !b.isStatic);
-    dynBodies2.forEach(b => {
-      const spd = Math.sqrt(b.velocity.x*b.velocity.x + b.velocity.y*b.velocity.y);
-      if (spd > fireThreshold) {
-        const intensity = Math.min((spd - fireThreshold) / 15, 1);
-        // Draw fire trail behind the object
-        const trailLen = 3 + Math.floor(intensity * 5);
-        for (let f = 0; f < trailLen; f++) {
-          const tx = b.position.x - b.velocity.x * (f * 0.3) + (Math.random()-0.5) * 6;
-          const ty = b.position.y - b.velocity.y * (f * 0.3) + (Math.random()-0.5) * 6;
-          const fSize = (3 + Math.random()*5) * (1 - f/trailLen);
-          const alpha = intensity * (1 - f/trailLen) * 0.8;
-          ctx.globalAlpha = alpha;
-          ctx.beginPath();
-          ctx.arc(tx, ty, fSize, 0, Math.PI*2);
-          // Gradient from yellow core to red outer
-          const colorMix = f / trailLen;
-          const r2 = 255;
-          const g = Math.floor(200 * (1-colorMix));
-          ctx.fillStyle = `rgb(${r2},${g},0)`;
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-      }
-    });
+  for (const body of allBodies) {
+    if (body.isStatic || body.speed <= 10 || body.id % trailStride !== 0) continue;
+    const intensity = Math.min((body.speed - 10) / 15, 1);
+    const trailLength = 3 + Math.floor(intensity * 5);
+    for (let i = 0; i < trailLength; i++) {
+      const tx = body.position.x - body.velocity.x * (i * 0.3) + (Math.random() - 0.5) * 6;
+      const ty = body.position.y - body.velocity.y * (i * 0.3) + (Math.random() - 0.5) * 6;
+      const progress = i / trailLength;
+      const size = (3 + Math.random() * 5) * (1 - progress);
+      ctx.globalAlpha = intensity * (1 - progress) * 0.8;
+      ctx.beginPath();
+      ctx.arc(tx, ty, size, 0, Math.PI * 2);
+      ctx.fillStyle = fireTrailColors[Math.round(progress * 31)];
+      ctx.fill();
+    }
   }
+  ctx.globalAlpha = 1;
 
   // Chromatic aberration (RGB split) on big impacts
   if (chromaticAberration > 0.5 && canvas.width > 0 && canvas.height > 0) {
@@ -21735,16 +21333,11 @@ function loop(timestamp) {
     ctx.globalAlpha = 1;
     // Random sparkle particles
     if (Math.random() < 0.3) {
-      const sparkHue = Math.random() * 360;
-      particles.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height * 0.8,
-        vx: (Math.random()-0.5)*2,
-        vy: -(0.5 + Math.random()*2),
-        life: 0.5 + Math.random()*0.5,
-        color: `hsl(${sparkHue}, 100%, 70%)`,
-        size: 1 + Math.random()*3
-      });
+      const sparkHue = Math.floor(Math.random() * 360);
+      particles.emit(
+        Math.random() * canvas.width, Math.random() * canvas.height * 0.8, (Math.random()-0.5)*2, -(0.5 + Math.random()*2),
+        0.5 + Math.random()*0.5, discoSparkColors[sparkHue], 1 + Math.random()*3
+      );
     }
   }
 
@@ -21900,13 +21493,10 @@ document.addEventListener('keydown', (e) => {
     for (let i = 0; i < 60; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 3 + Math.random() * 8;
-      particles.push({
-        x: canvas.width/2, y: canvas.height/2,
-        vx: Math.cos(angle)*speed, vy: Math.sin(angle)*speed,
-        life: 1 + Math.random()*1.5,
-        color: ['#ff3333','#ffdd00','#00ff41','#0abdc6','#cc00ff','#ff6600'][Math.floor(Math.random()*6)],
-        size: 3 + Math.random()*5
-      });
+      particles.emit(
+        canvas.width/2, canvas.height/2, Math.cos(angle)*speed, Math.sin(angle)*speed,
+        1 + Math.random()*1.5, ['#ff3333','#ffdd00','#00ff41','#0abdc6','#cc00ff','#ff6600'][Math.floor(Math.random()*6)], 3 + Math.random()*5
+      );
     }
   }
 
@@ -22143,6 +21733,11 @@ window.ChaosEngine = {
   // Trigger goal check manually
   checkGoals: checkLessonGoals,
   
+  getRenderState() {
+    renderState.bodies = Engine.renderState(engine);
+    return renderState;
+  },
+
   // Utility: pause/unpause
   setPaused(val) { paused = !!val; },
   
@@ -22166,14 +21761,20 @@ function schedulePhysicsAction(kind, data = {}, delay = 0) {
   pendingPhysicsActions.push({ kind, ...data, dueAt:performance.now() + delay });
 }
 
+const rainTools = ['ball', 'block', 'star', 'bomb', 'balloon'];
 function runPendingPhysicsActions(now) {
-  const ready = pendingPhysicsActions.filter(action => action.dueAt <= now);
-  pendingPhysicsActions = pendingPhysicsActions.filter(action => action.dueAt > now);
-  for (const action of ready) {
+  const queue = pendingPhysicsActions;
+  const count = queue.length;
+  let waiting = 0;
+  for (let i = 0; i < count; i++) {
+    const action = queue[i];
+    if (action.dueAt > now) {
+      queue[waiting++] = action;
+      continue;
+    }
     if (action.kind === 'rain') {
       const oldTool = currentTool;
-      const types = ['ball','block','star','bomb','balloon'];
-      currentTool = types[Math.floor(Math.random() * types.length)];
+      currentTool = rainTools[Math.floor(Math.random() * rainTools.length)];
       spawnObject(30 + Math.random() * (canvas.width - 60), -10 - Math.random() * 80,
         (Math.random() - 0.5) * 3, 1 + Math.random() * 3);
       currentTool = oldTool;
@@ -22183,6 +21784,9 @@ function runPendingPhysicsActions(now) {
       if (action.kind === 'saw') sliceBodyWithSaw(action.saw, action.body);
     }
   }
+  // A bomb can queue a chain reaction while this tick is being processed.
+  for (let i = count; i < queue.length; i++) queue[waiting++] = queue[i];
+  queue.length = waiting;
 }
 
 // ── SAVE / LOAD ──
@@ -22423,13 +22027,26 @@ function readGameSave(serialized) {
   for (const key of ['timestamp', 'lastDelta', 'timeScale']) if (!Number.isFinite(game.timing[key]) || game.timing[key] < 0) throw new Error('Invalid timing');
   for (const key of ['nextId', 'nonCollidingGroup', 'collidingGroup']) if (!Number.isInteger(game.counters[key])) throw new Error('Invalid counters');
   if (game.state.pendingPhysicsActions.some(action => !action || !['rain', 'bomb', 'shatter', 'saw'].includes(action.kind) || !Number.isFinite(action.dueAt))) throw new Error('Invalid delayed action');
+  function validShape(body) {
+    const shape = body.physicsShape;
+    if (shape === undefined) return body.circleRadius > 0 || body.vertices.length >= 3;
+    const dimension = value => Number.isFinite(value) && value > 0;
+    if (shape?.kind === 'circle') return dimension(shape.radius);
+    if (shape?.kind === 'box') return dimension(shape.width) && dimension(shape.height);
+    return shape?.kind === 'polygon' && Array.isArray(shape.points) && shape.points.length >= 3 &&
+      shape.points.every(vector) && shape.points.some((p, index, points) => {
+        const q = points[(index + 1) % points.length], r = points[(index + 2) % points.length];
+        return Math.abs((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)) > 0.000001;
+      });
+  }
   const parts = new Set(game.bodies.flatMap(body => body?.parts || []));
   const ids = new Set();
   for (const body of new Set([...game.bodies, ...parts])) {
     if (!body || body.type !== 'body' || !Number.isInteger(body.id) || ids.has(body.id) ||
         !vector(body.position) || !vector(body.positionPrev) || !vector(body.velocity) ||
         !Number.isFinite(body.angle) || !Number.isFinite(body.angularVelocity) || !body.render ||
-        !Array.isArray(body.parts) || !body.parts.length || !body.vertices?.every(vector) ||
+        !Array.isArray(body.parts) || !body.parts.length || !Array.isArray(body.vertices) ||
+        !body.vertices.every(vector) || !validShape(body) ||
         !Array.isArray(body.axes) || !body.bounds || !vector(body.bounds.min) || !vector(body.bounds.max) ||
         !parts.has(body.parent)) throw new Error('Invalid saved body');
     ids.add(body.id);
@@ -22577,6 +22194,7 @@ function restoreGameState(game) {
   drawPoints = [];
   drawMode = currentTool === 'draw';
   lastTime = performance.now();
+  gameAccumulator = 0;
   document.querySelectorAll('.tool-btn').forEach(button => {
     button.classList.toggle('active', button.dataset.tool === currentTool || (button.dataset.tool === 'slomo' && sloMoActive));
   });
@@ -22591,7 +22209,8 @@ function restoreGameState(game) {
   const oceanButton = document.getElementById('btn-ocean');
   oceanButton.style.background = oceanMode ? '#002255' : '#000a2a';
   oceanButton.style.boxShadow = oceanMode ? '0 0 12px #0066ff88' : 'none';
-  document.getElementById('obj-count').textContent = game.bodies.filter(body => !body.isStatic).length;
+  renderedObjectCount = game.bodies.filter(body => !body.isStatic || body.isAnchored).length;
+  objectCountDisplay.textContent = renderedObjectCount;
   for (const id of ['toolbar', 'chaos-bar', 'gravity-panel']) document.getElementById(id).style.display = lessonState.active && lessonState.config?.hideControls ? 'none' : '';
   window._gravFlipTimer = 0;
 }
@@ -22773,11 +22392,16 @@ refreshSaveSlots();
 console.log('⚡ CHAOS ENGINE initialized');
 </script>
 <script type="module">
-import { applyFeatureFlags } from './flags.js';
+import { applyFeatureFlags, keepOfflineWorkshop } from './flags.js';
 applyFeatureFlags();
+const launcher = document.getElementById('puzzle-launcher');
+launcher.href = keepOfflineWorkshop(launcher.href);
 </script>
 <script type="module">
+import Rapier, { readBodyMotion } from './vendor/rapier-0.19.3.js';
 import {installBench} from './one-part-missing/sandbox.js';
+await Rapier.init();
+ChaosPhysics.initialize(Rapier, readBodyMotion);
 installBench({
   M: Matter, engine, world, setMachineViewport, registerMachineCollision,
   setRenderer(renderer, rigRenderer) { machinePartRenderer = renderer; machineRigRenderer = rigRenderer; },

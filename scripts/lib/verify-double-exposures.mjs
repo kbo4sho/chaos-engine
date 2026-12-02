@@ -3,6 +3,7 @@ import path from 'node:path';
 import M from 'matter-js';
 import { rigs, doubleRun } from '../../one-part-missing/discovery/double-rigs.js';
 import { doublePrefix } from '../../one-part-missing/discovery/double-records.js';
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 
 export async function verifyDoubleExposures(home, { url, record, shot, outDir }) {
   await home.goto(url);
@@ -12,13 +13,16 @@ export async function verifyDoubleExposures(home, { url, record, shot, outDir })
   await p.setViewport({ width: 390, height: 664, isMobile: true, hasTouch: true });
   await p.bringToFront();
   await p.waitForSelector('#map-link');
+  await enableWorkshopFlags(p, 'course-discovery');
   await p.click('#map-link');
   await p.waitForSelector('#parts [data-part]');
   await p.evaluate(() => document.fonts.ready);
   await Promise.all([p.waitForNavigation({waitUntil:'domcontentloaded'}),p.click('#discovery-entry')]);
+  await enableWorkshopFlags(p, 'double-exposures');
   await p.waitForSelector('#double-entry',{visible:true});
   await p.evaluate(() => document.fonts.ready);
   await Promise.all([p.waitForNavigation({waitUntil:'domcontentloaded'}),p.click('#double-entry')]);
+  await enableWorkshopFlags(p, 'double-exposures');
   await p.waitForSelector('#double-title');
   const errors = [],
     receipts = [];

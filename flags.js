@@ -118,6 +118,23 @@ export function isEnabled(name, flags = readFlags()) {
   return Boolean(flags[name]);
 }
 
+export function keepRouteFlags(href) {
+  const flags = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('flags');
+  if (!flags) return href;
+  const address = new URL(href, location.href);
+  const existing = address.searchParams.get('flags');
+  address.searchParams.set('flags', existing ? flags + ',' + existing : flags);
+  return address.href;
+}
+
+export function keepOfflineWorkshop(href) {
+  if (!readFlags()['offline-workshop']) return href;
+  const address = new URL(href, location.href);
+  const flags = address.searchParams.get('flags');
+  address.searchParams.set('flags', flags ? flags + ',offline-workshop' : 'offline-workshop');
+  return address.href;
+}
+
 /**
  * @param {Document | null | undefined} doc
  * @param {FlagMap} flags

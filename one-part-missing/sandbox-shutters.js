@@ -1,3 +1,4 @@
+import { keepRouteFlags } from '../flags.js';
 import { studyPage } from './discovery/setup-address.js';
 
 const actorName = {
@@ -42,7 +43,7 @@ export function installShutters(M, engine, world, launcher, feedback) {
         previousLink = launcher.getAttribute('href');
         previousTitle = launcher.title;
       }
-      launcher.href = back;
+      launcher.href = keepRouteFlags(back);
       launcher.title = 'Return to this experiment';
     } else if (previousLink !== null && launcher) {
       launcher.setAttribute('href', previousLink);
@@ -61,6 +62,7 @@ export function installShutters(M, engine, world, launcher, feedback) {
   });
   M.Events.on(engine, 'afterUpdate', (event) => {
     collect();
+    if (!marks.length) return;
     const reported = [];
     for (const marker of marks) {
       const r = marker.render,

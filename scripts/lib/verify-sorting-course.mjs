@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -53,6 +54,7 @@ export async function verifySorting(home, { url, record, shot, outDir }) {
       t: document.querySelector('#film-time').value,
     }));
   };
+  await enableWorkshopFlags(p, 'course-sort');
   await p.tap('#map-link');
   await p.tap('#course-index summary');
   await p.tap('#sort-entry');

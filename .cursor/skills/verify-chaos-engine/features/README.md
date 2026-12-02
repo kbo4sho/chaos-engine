@@ -1,6 +1,6 @@
 # Chaos Engine verification map
 
-This directory is the maintained source for verifying the user-facing behavior of Chaos Engine, the Matter.js 2D physics sandbox at `index.html`. Read this index before driving the app, then use the matching feature file as the recipe.
+This directory is the maintained source for verifying the user-facing behavior of Chaos Engine, the Rapier2D physics sandbox at `index.html`. Read this index before driving the app, then use the matching feature file as the recipe.
 
 A copy of the same map lives at `.cursor/skills/verify-chaos-engine/features/` so the skill stays self-contained. Edit both when a journey changes.
 

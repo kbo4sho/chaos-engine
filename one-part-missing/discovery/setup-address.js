@@ -12,7 +12,9 @@ export function sandboxAddress(type, route) {
 }
 export function studyPage(type, route) {
   const page = type === 'study' ? '' : type === 'shutters' ? 'double.html' : null;
-  return page !== null && typeof route === 'string' && /^[a-z0-9./-]{1,140}$/.test(route)
-    ? 'one-part-missing/discovery/' + page + '#' + route
-    : null;
+  if (page === null || typeof route !== 'string' || !/^[a-z0-9./-]{1,140}$/.test(route)) return null;
+  const flags = type === 'shutters'
+    ? '?flags=double-exposures' + (route.includes('/sheet/') ? ',shutter-sheets' : '')
+    : '';
+  return 'one-part-missing/discovery/' + page + flags + '#' + route;
 }

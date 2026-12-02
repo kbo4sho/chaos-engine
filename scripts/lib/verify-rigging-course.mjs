@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import M from 'matter-js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +20,7 @@ export async function verifyRigging(home, { url, record, shot, outDir }) {
   const p = await popup(home, () => home.click('#puzzle-launcher'));
   await p.setViewport({ width: 390, height: 664, hasTouch: true, isMobile: true });
   await p.bringToFront();
+  await enableWorkshopFlags(p, 'course-rig');
   const phase = (state) =>
     p.waitForFunction(
       (s) => document.querySelector('#pilot').dataset.state === s,

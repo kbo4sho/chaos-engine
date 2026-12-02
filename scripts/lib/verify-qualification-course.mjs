@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import M from 'matter-js';
@@ -29,6 +30,7 @@ export async function verifyQualifications(home, { url, record, shot, outDir }) 
     await p.click('#run');
     await p.waitForSelector('#pilot[data-state=' + state + ']', { timeout: 14000 });
   };
+  await enableWorkshopFlags(p, 'course-qualification');
   await p.tap('#map-link');
   await p.tap('#course-index summary');
   await p.tap('#qualification-entry');

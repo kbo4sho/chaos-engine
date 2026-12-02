@@ -1,11 +1,11 @@
 ---
 name: verify-chaos-engine
-description: Verify Chaos Engine, the Matter.js 2D physics sandbox web UI served by node server.js, by launching an isolated local instance and driving real browser clicks. Use when proving save/load, object spawn, chaos actions, gravity, or sandbox controls — not as a substitute for Vitest.
+description: Verify Chaos Engine, the Rapier2D physics sandbox web UI served by node server.js, by launching an isolated local instance and driving real browser clicks. Use when proving save/load, object spawn, chaos actions, gravity, or sandbox controls — not as a substitute for Vitest.
 ---
 
 # Verify Chaos Engine
 
-Chaos Engine is a single-page Matter.js sandbox (`index.html` + `save-codec.js`) served by `node server.js`. Players tap the canvas, pick tools from `#toolbar`, fire chaos actions from `#chaos-bar`, change gravity from `#gravity-panel`, and persist scenes with SAVE / LOAD into `localStorage` keys `chaos-engine-save-1..3`.
+Chaos Engine is a single-page Rapier2D sandbox (`index.html`, `engine/`, and `save-codec.js`) served by `node server.js`. Players tap the canvas, pick tools from `#toolbar`, fire chaos actions from `#chaos-bar`, change gravity from `#gravity-panel`, and persist scenes with SAVE / LOAD into `localStorage` keys `chaos-engine-save-1..3`.
 
 This skill is for the next agent. Drive the live page the way a player does. Vitest in `__tests__/` is not proof that the UI works.
 
@@ -77,6 +77,8 @@ Harness: **puppeteer-core** + system Chrome (`/usr/bin/google-chrome` on Linux, 
 ```
 
 Drive a mapped feature only after doctor passes. Also drive `ui-layout` on every change. `example-scenes-mobile` emulates Playwright-style `KnownDevices['iPhone 13']` (`hasTouch: true`) and `KnownDevices['Pixel 5']`, then uses `page.tap` / `touchscreen.tap` only.
+
+Optional puzzle-course probes enable their documented feature flags through the puzzle page URL before using its real course shortcut. The offline-workshop probe uses a local loopback proxy on port 3011 to disconnect the origin and verify the cached Rapier runtime.
 
 Use the real selectors from this repo:
 
@@ -154,6 +156,10 @@ All helpers are executable. Invoke them from the repo root.
 | `./scripts/verify-chaos-engine launch --origin main` | Isolated main snapshot on 13004 |
 | `./scripts/verify-chaos-engine doctor` | Read-only health + build identity |
 | `./scripts/verify-chaos-engine drive save-load` | Browser journey for [features/save-load.md](../../features/save-load.md) |
+| `./scripts/verify-chaos-engine drive spawn-objects` | Tap Ball, drag to launch Block and read motion |
+| `./scripts/verify-chaos-engine drive chaos-actions` | Explode a populated scene, rain objects and pause/resume |
+| `./scripts/verify-chaos-engine drive gravity` | Check all planets and measure Moon and Earth fall rates |
+| `./scripts/verify-chaos-engine drive sandbox-controls` | Clear, load/end a hosted lesson and download SNAP |
 | `./scripts/verify-chaos-engine drive example-scenes` | Browser journey for [features/example-scenes.md](../../features/example-scenes.md) |
 | `./scripts/verify-chaos-engine drive example-scenes-mobile` | iPhone 13 + Pixel 5 tap journey for [features/example-scenes-mobile.md](../../features/example-scenes-mobile.md) |
 | `./scripts/verify-chaos-engine drive puzzle-campaign` | [Full campaign](features/puzzle-campaign.md), all 520 repairs, chapter progress, rail orientation and portable replay |

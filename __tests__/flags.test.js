@@ -94,10 +94,10 @@ describe('flags.js defaults and overrides', () => {
 
   it('has no imports so the sandbox graph only grows by this file', () => {
     expect(flagsSrc).not.toMatch(/^import /m);
-    expect(sandboxHtml).toContain("import { applyFeatureFlags } from './flags.js'");
+    expect(sandboxHtml).toContain("import { applyFeatureFlags, keepOfflineWorkshop } from './flags.js'");
     expect(sandboxHtml).toContain("import {installBench} from './one-part-missing/sandbox.js'");
     const flagsScript = sandboxHtml.slice(
-      sandboxHtml.indexOf("import { applyFeatureFlags } from './flags.js'"),
+      sandboxHtml.indexOf("import { applyFeatureFlags, keepOfflineWorkshop } from './flags.js'"),
       sandboxHtml.indexOf("import {installBench} from './one-part-missing/sandbox.js'"),
     );
     expect(flagsScript).not.toContain('sandbox.js');

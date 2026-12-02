@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -47,6 +48,7 @@ export async function verifyAssembly(home, { url, record, shot, outDir }) {
     last = assemblyCourse.at(-1);
   const firstFit = certify(M, first)[0],
     fits = fittings(first, firstFit);
+  await enableWorkshopFlags(p, 'course-assembly');
   await p.tap('#map-link');
   await p.tap('#course-index summary');
   await p.tap('#assembly-entry');

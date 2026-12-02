@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { operatorBenchmarks } from './operator-benchmarks.mjs';
 import { jobs, time, recordPrefix } from '../../one-part-missing/control-room/console.js';
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 export async function verifyOperatorRoom(home, { url, record, shot, outDir }) {
   const popup = new Promise((r) => home.once('popup', r));
   await home.goto(url);
@@ -14,9 +15,11 @@ export async function verifyOperatorRoom(home, { url, record, shot, outDir }) {
   watch(p);
   await p.bringToFront();
   await p.setViewport({ width: 390, height: 664, isMobile: true, hasTouch: true });
+  await enableWorkshopFlags(p, 'control-room');
   await p.click('#map-link');
   await p.click('#course-index summary');
-  await p.click('#operator-entry');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'domcontentloaded' }), p.click('#operator-entry')]);
+  await enableWorkshopFlags(p, 'control-room');
   const waitTitle = (page, j) =>
     page.waitForFunction((t) => document.querySelector('#op-title')?.textContent === t, {}, j.title);
   const state = (page, s) =>

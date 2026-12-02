@@ -1,4 +1,5 @@
 import { installShutters } from './sandbox-shutters.js';
+import { keepOfflineWorkshop } from '../flags.js';
 import { addTransmissions, installTransmissions, acceptsReceiver } from './transmissions.js';
 import { makeLinks, installRigging } from './rigging.js';
 import { instruments, installDevices } from './devices.js';
@@ -6,6 +7,7 @@ import { WIDTH, HEIGHT, assembly, makeBody } from './machines.js';
 import { installReceivingBins } from './sorting.js';
 import { orderById } from './work-orders.js';
 import { resolveMachine } from './workshop.js';
+import { buildDesign, readDesign } from './blueprints.js';
 import { driveConnection } from './drive-art.js';
 import { drawSandboxRig } from './rig-art.js';
 import { drawSandboxPart } from './drawing.js';
@@ -124,8 +126,13 @@ export async function installBench(api) {
   installShutters(M, engine, world, launcher, api.status);
   const args = new URLSearchParams(location.hash.slice(1));
   let experiment, machine;
-  if (args.has('machine'))
-    machine = orderById.get(args.get('machine')) || resolveMachine(M, args.get('machine'));
+  if (args.has('machine')) {
+    const id = args.get('machine');
+    const design = readDesign(id);
+    // The puzzle bench certifies the authored design before this editable
+    // handoff. The sandbox imports its geometry and runs its own solver.
+    machine = design ? buildDesign(design).machine : orderById.get(id) || resolveMachine(M, id);
+  }
   else if (args.has('study') || args.has('shutters')) {
     try {
       const { sandboxStudy } = await import('./discovery/sandbox-study.js');
@@ -173,6 +180,6 @@ export async function installBench(api) {
   }
   makeLinks(M, world, items);
   addTransmissions(M, world, items);
-  if (!experiment) launcher.href = 'one-part-missing/#' + machine.id;
+  if (!experiment) launcher.href = keepOfflineWorkshop('one-part-missing/#' + machine.id);
   api.status(machine.title.toUpperCase() + ' · PAUSED · PRESS PLAY TO EXPERIMENT');
 }

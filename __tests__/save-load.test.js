@@ -1,15 +1,14 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { installSandboxPhysics, releaseSandboxOnClose } from './helpers/rapier-sandbox.js';
 
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const codec = fs.readFileSync(new URL('../save-codec.js', import.meta.url), 'utf8');
-const matter = fs.readFileSync(createRequire(import.meta.url).resolve('matter-js'), 'utf8');
 const liveHarnesses = [];
 
-// Execute the real game with Matter 0.20.0. Only browser rendering, audio and
+// Execute the real game with Rapier2D WASM. Only browser rendering, audio and
 // scheduling are stubbed; bodies, constraints, registries and storage are real.
 function gameHarness(stored = {}) {
   const errors = [];
@@ -17,9 +16,12 @@ function gameHarness(stored = {}) {
   virtualConsole.on('jsdomError', error => errors.push(error));
   const dom = new JSDOM(html, { url:'http://localhost', runScripts:'outside-only', virtualConsole });
   const { window } = dom;
-  window.eval(matter);
+  installSandboxPhysics(window);
   const gradient = { addColorStop() {} };
-  const context = new Proxy({}, { get:(_, key) => key.startsWith('create') ? () => gradient : () => {} });
+  const context = new Proxy({}, { get:(_, key) => {
+    if (key === 'createImageData') return (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+    return key.startsWith('create') ? () => gradient : () => {};
+  } });
   window.HTMLCanvasElement.prototype.getContext = () => context;
   Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get:() => 1024 });
   Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { get:() => 600 });
@@ -34,6 +36,7 @@ function gameHarness(stored = {}) {
   window.eval(codec);
   window.eval(script + '\nwindow.__runGame = code => eval(code);');
   const run = code => window.__runGame(code);
+  releaseSandboxOnClose(window, run);
   const click = id => window.document.getElementById(id).click();
   const feedback = () => window.document.getElementById('save-feedback').textContent;
   const api = { window, run, click, feedback, errors, timers };
@@ -47,7 +50,7 @@ afterEach(() => {
 
 const key = 'chaos-engine-save-1';
 
-describe('Clutch spin coupling with real Matter.js', () => {
+describe('Clutch spin coupling with Rapier2D physics', () => {
   const active=[];
   afterEach(() => { active.splice(0).forEach(api=>api.window.close()); });
   function setup() {
@@ -155,7 +158,7 @@ describe('Clutch spin coupling with real Matter.js', () => {
   });
 });
 
-describe('Latch contact catches with real Matter.js', () => {
+describe('Latch contact catches with Rapier2D physics', () => {
   let active;
   afterEach(() => { active?.window.close(); active=null; });
   function setup() {
@@ -212,7 +215,7 @@ describe('Latch contact catches with real Matter.js', () => {
     expect(api.run('Math.abs(a.angle)+Math.abs(b.angle)')).toBeGreaterThan(0.1);
   });
 
-  it('uses world-oriented Matter anchors for already rotated parts without a first-frame jump', () => {
+  it('uses matching local anchors for rotated parts without a first-frame jump', () => {
     const api=setup(); api.run('Body.setAngle(a,0.6); Body.setAngle(b,-0.4); latchAt(a.position); Body.setPosition(b,{x:278,y:240})'); api.step();
     expect(api.run('latches.length')).toBe(1); api.run('window.before=[a.position.x,a.position.y,b.position.x,b.position.y]'); api.step();
     expect(api.run('Math.max(...[a.position.x,a.position.y,b.position.x,b.position.y].map((x,i)=>Math.abs(x-before[i])))')).toBeLessThan(3);
@@ -269,10 +272,10 @@ describe('Latch contact catches with real Matter.js', () => {
     expect(api.run('[latches.length,latchArmed.has(a),Composite.allConstraints(world).length]')).toEqual([0,true,1]);
   });
 
-  it('ignores zero delta and inactive or stale sensor contacts', () => {
+  it('ignores zero delta and a contact after the bodies separate', () => {
     const api=setup(); api.catchPart(); api.run('latchAt(a.position); latchAt(a.position); updateLatches({delta:0})');
     expect(api.run('[latches.length,latchArmed.has(a)]')).toEqual([0,true]);
-    api.run('engine.pairs.list.forEach(pair=>pair.isActive=false); updateLatches({delta:1000/60})'); expect(api.run('latches.length')).toBe(0);
+    api.run('Body.setPosition(b,{x:500,y:240}); updateLatches({delta:1000/60})'); expect(api.run('latches.length')).toBe(0);
   });
 
   it.each(['a','b'])('releases from endpoint %s, preserving parts and avoiding immediate recapture', endpoint => {
@@ -319,7 +322,7 @@ describe('Latch contact catches with real Matter.js', () => {
   });
 });
 
-describe('Rack transmission with real Matter.js', () => {
+describe('Rack transmission with Rapier2D physics', () => {
   function setup() {
     const api = gameHarness();
     api.run(`paused=true; engine.gravity.y=0;
@@ -478,7 +481,7 @@ describe('Rack transmission with real Matter.js', () => {
   });
 });
 
-describe('Hopper tool with real Matter.js', () => {
+describe('Hopper tool with Rapier2D physics', () => {
   function setup() {
     const api=gameHarness();
     api.run(`paused=true; engine.gravity.y=1;
@@ -531,7 +534,7 @@ describe('Hopper tool with real Matter.js', () => {
   it.each([[1,0,325,300,-8,0],[-1,0,275,300,8,0],[0,-1,300,275,0,8]])(
     'jumps against gravity (%s,%s) from the matching support', (gx,gy,x,y,vx,vy) => {
       const api=setup(); api.run(`engine.gravity.x=${gx}; engine.gravity.y=${gy};
-        Body.setPosition(ground,{x:${x},y:${y}}); Body.setVertices(ground,Bodies.rectangle(${x},${y},${gx ? 22 : 300},${gx ? 300 : 22}).vertices);
+        Composite.remove(world,ground); ground=Bodies.rectangle(${x},${y},${gx ? 22 : 300},${gx ? 300 : 22},{isStatic:true}); Composite.add(world,ground);
         toggleHopperAt(part.position)`); api.tick();
       expect(api.run('part.velocity.x')).toBeCloseTo(vx); expect(api.run('part.velocity.y')).toBeCloseTo(vy);
     });
@@ -606,7 +609,7 @@ describe('Hopper tool with real Matter.js', () => {
   });
 });
 
-describe('Cam tool with real Matter.js', () => {
+describe('Cam tool with Rapier2D physics', () => {
   function setup() {
     const api=gameHarness(); api.run('paused=true; engine.gravity.y=0;');
     const select=tool=>api.window.document.querySelector('[data-tool="'+tool+'"]').click();
@@ -753,7 +756,7 @@ describe('Cam tool with real Matter.js', () => {
   });
 });
 
-describe('Keel tool with real Matter.js', () => {
+describe('Keel tool with Rapier2D physics', () => {
   function setup() {
     const api=gameHarness();
     api.run(`paused=true; engine.gravity.y=0;
@@ -932,7 +935,7 @@ describe('Keel tool with real Matter.js', () => {
   });
 });
 
-describe('Syrup tool with real Matter.js', () => {
+describe('Syrup tool with Rapier2D physics', () => {
   function setup() {
     const api=gameHarness();
     api.run(`paused=true; engine.gravity.y=0;
@@ -1075,7 +1078,7 @@ describe('Syrup tool with real Matter.js', () => {
   });
 });
 
-describe('Torsion tool with real Matter.js', () => {
+describe('Torsion tool with Rapier2D physics', () => {
   function setup() {
     const api = gameHarness();
     api.run(`paused=true; engine.gravity.y=0;
@@ -1253,7 +1256,7 @@ describe('Torsion tool with real Matter.js', () => {
   });
 });
 
-describe('One-way gate with real Matter.js', () => {
+describe('One-way gate with Rapier2D physics', () => {
   function setup(bodyCode = 'Bodies.rectangle(300,200,20,20,{frictionAir:0})') {
     const api = gameHarness();
     api.run(`paused=true; engine.gravity.y=0;
@@ -1314,7 +1317,7 @@ describe('One-way gate with real Matter.js', () => {
     expect(api.run('getOnewayBounds(payload).maxY')).toBeCloseTo(300,7);
     expect(api.run('[payload.velocity.x,payload.velocity.y]')).toEqual([3,0]);
     expect(api.run('payload.angularVelocity')).toBeCloseTo(0.2,8);
-    expect(api.run('payload.position.x')).toBe(303);
+    expect(api.run('payload.position.x')).toBeCloseTo(303,3);
     expect(api.run('gate.onewayHitUntil')).toBeGreaterThan(0);
   });
 
@@ -1326,7 +1329,7 @@ describe('One-way gate with real Matter.js', () => {
     expect(api.run('payload.velocity.y')).toBe(0);
     api.run('Body.setPosition(payload,{x:300,y:260}); Body.setVelocity(payload,{x:0,y:60})');
     api.step();
-    expect(api.run('payload.position.y')).toBeCloseTo(320,7);
+    expect(api.run('payload.position.y')).toBeCloseTo(320,3);
     expect(api.run('payload.velocity.y')).toBeCloseTo(60,7);
   });
 
@@ -1363,10 +1366,10 @@ describe('One-way gate with real Matter.js', () => {
     const api=setup();
     api.run('Body.setPosition(payload,{x:500,y:200}); Body.setVelocity(payload,{x:0,y:160})');
     api.step();
-    expect(api.run('payload.position.y')).toBe(360);
+    expect(api.run('payload.position.y')).toBeCloseTo(360,3);
     api.run('Body.setPosition(payload,{x:300,y:300}); Body.setVelocity(payload,{x:0,y:10})');
     api.step();
-    expect(api.run('payload.position.y')).toBe(310);
+    expect(api.run('payload.position.y')).toBeCloseTo(310,3);
   });
 
   it('tests horizontal overlap at the crossing rather than at the end of the step', () => {
@@ -1383,7 +1386,7 @@ describe('One-way gate with real Matter.js', () => {
     const api=setup();
     api.run(state+'; Body.setVelocity(payload,{x:0,y:160})');
     api.step();
-    expect(api.run('payload.position.y')).toBe(360);
+    expect(api.run('payload.position.y')).toBeCloseTo(360,3);
     expect(api.run('payload.velocity.y')).toBe(160);
   });
 
@@ -1441,7 +1444,7 @@ describe('One-way gate with real Matter.js', () => {
   });
 });
 
-describe('Pulley tool with real Matter.js', () => {
+describe('Pulley tool with Rapier2D physics', () => {
   function setup() {
     const api = gameHarness();
     api.run(`
@@ -1637,7 +1640,7 @@ describe('Pulley tool with real Matter.js', () => {
   });
 });
 
-describe('Damper tool with real Matter.js', () => {
+describe('Damper tool with Rapier2D physics', () => {
   function setup() {
     const api = gameHarness();
     api.run(`
@@ -1678,7 +1681,7 @@ describe('Damper tool with real Matter.js', () => {
     expect(link.bodyA).toBe(api.window.a);
     expect(link.bodyB).toBe(api.window.b);
     expect(link.length).toBe(200);
-    expect(link.stiffness).toBe(0); // Matter.create otherwise defaults falsy stiffness to 1.
+    expect(link.stiffness).toBe(0);
     expect(link.damping).toBe(0.18);
     expect(api.run('Composite.allConstraints(world).includes(link)')).toBe(true);
     expect(api.run('[a.position.x, b.position.x, a.speed, b.speed]')).toEqual([200, 400, 0, 0]);
@@ -1826,7 +1829,7 @@ describe('Damper tool with real Matter.js', () => {
   });
 });
 
-describe('Breaklink tool with real Matter.js', () => {
+describe('Breaklink tool with Rapier2D physics', () => {
   function setup() {
     const api = gameHarness();
     api.run(`
@@ -2685,5 +2688,43 @@ describe('Rocket type switch', () => {
     expect(api.run("captureGameState().bodies.filter(b => b.render?.type === 'rocket').every(b => normalizeRocketKind(b.render.rocketKind) === 'classic')")).toBe(true);
     expect(() => api.run('Engine.update(engine, 1000 / 60)')).not.toThrow();
     expect(api.errors).toEqual([]);
+  });
+});
+
+describe('Version 1 scene migration from Matter.js', () => {
+  it('loads original body and constraint geometry through the slot controls', async () => {
+    const { default: Legacy } = await import('matter-js');
+    const api = gameHarness();
+    const payload = Legacy.Bodies.rectangle(300, 180, 50, 22, {
+      angle: 0.55, restitution: 0.35, render: { type: 'block', color: '#00ff41', size: 50 }
+    });
+    Legacy.Body.setVelocity(payload, { x: 3, y: 0 });
+    const link = Legacy.Constraint.create({ pointA: { x: 278, y: 159 }, bodyB: payload,
+      pointB: { x: -22, y: -21 }, length: 0, stiffness: 0.8 });
+    payload.id = 9001;
+    link.id = 9002;
+    api.window.legacyPayload = payload;
+    api.window.legacyLink = link;
+    api.run(`
+      const state = captureGameState();
+      state.bodies.push(legacyPayload);
+      state.constraints.push(legacyLink);
+      state.counters.nextId = 9003;
+      const graph = ChaosSaveCodec.encode(state);
+      localStorage.setItem('chaos-engine-save-1', JSON.stringify({
+        version: 1, savedAt: new Date().toISOString(), checksum: ChaosSaveCodec.checksum(graph), graph
+      }));
+    `);
+    api.click('btn-load');
+    api.click('save-accept');
+    expect(api.feedback()).toContain('LOADED SLOT 1');
+    expect(api.run('Composite.get(world, 9001, "body").position')).toEqual({ x: 300, y: 180 });
+    expect(api.run('Composite.get(world, 9002, "constraint").bodyB === Composite.get(world, 9001, "body")')).toBe(true);
+    expect(api.run(`
+      Vector.magnitude(Vector.sub(Constraint.pointAWorld(Composite.get(world, 9002, "constraint")),
+        Constraint.pointBWorld(Composite.get(world, 9002, "constraint"))))
+    `)).toBeLessThan(0.001);
+    api.run('for (let i = 0; i < 30; i++) Engine.update(engine, Matter.STEP_MS)');
+    expect(api.run('Math.abs(Composite.get(world, 9001, "body").angle - 0.55)')).toBeGreaterThan(0.05);
   });
 });

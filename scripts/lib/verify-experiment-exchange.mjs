@@ -1,3 +1,4 @@
+import { enableWorkshopFlags } from './verify-workshop-flags.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import M from 'matter-js';
@@ -12,6 +13,12 @@ export async function verifyExperimentExchange(home, { url, record, shot, outDir
   const desk = await open;
   await desk.waitForSelector('#map-link');
   const base = new URL('discovery/', desk.url()).href;
+  const doubleAddress = route => {
+    const address = new URL('double.html', base);
+    address.searchParams.set('flags', 'double-exposures,shutter-sheets');
+    address.hash = route;
+    return address.href;
+  };
   const errors = [],
     reports = [];
   const watch = (p) => p.on('pageerror', (e) => errors.push(e.message));
@@ -77,6 +84,7 @@ export async function verifyExperimentExchange(home, { url, record, shot, outDir
     reports.push({ key, errors, back, results: scored.map((m) => m.result) });
     return sandbox;
   }
+  await enableWorkshopFlags(desk, 'course-discovery');
   await desk.click('#map-link');
   await desk.click('#discovery-entry');
   for (const [i, l] of lessons.entries()) {
@@ -122,7 +130,7 @@ export async function verifyExperimentExchange(home, { url, record, shot, outDir
   );
   await teaching.close();
   for (const [i, rig] of rigs.entries()) {
-    await desk.goto(base + 'double.html#' + rig.id);
+    await desk.goto(doubleAddress(rig.id));
     await desk.waitForSelector('#double-controls button');
     let settings, tape;
     for (const [a] of rig.controls[0].values.entries())
@@ -157,7 +165,7 @@ export async function verifyExperimentExchange(home, { url, record, shot, outDir
   const tape = doubleRun(M, readSheet(playerSheet).rig, [1, 0]);
   for (const suffix of ['fit/1.0', 'take/1.0']) {
     const route = playerSheet + '/' + suffix;
-    await desk.goto(base + 'double.html#' + route);
+    await desk.goto(doubleAddress(route));
     await desk.waitForSelector('#double-controls button');
     const native = await checkDesk(
       desk,
@@ -189,7 +197,7 @@ export async function verifyExperimentExchange(home, { url, record, shot, outDir
   );
   await invalid.close();
   // Pause between two shutters, save, then load from a fresh plain sandbox tab.
-  await desk.goto(base + 'double.html#pawl-and-spring/fit/2.0');
+  await desk.goto(doubleAddress('pawl-and-spring/fit/2.0'));
   await desk.waitForSelector('#double-controls button');
   const s = await popup(desk, '#double-sandbox');
   await marked(s);
@@ -227,6 +235,16 @@ export async function verifyExperimentExchange(home, { url, record, shot, outDir
     rest.map((m) => m.result),
   );
   await shot(generic, 'saved-physical-exposures.png');
+  const restoredDesk = await popup(generic, '#puzzle-launcher');
+  await restoredDesk.waitForSelector('#double-controls [aria-pressed=true]');
+  record(
+    'native-slot-opens-restored-experiment',
+    JSON.stringify(await restoredDesk.$$eval('#double-controls [aria-pressed=true]', (buttons) =>
+      buttons.map((button) => Number(button.dataset.position)),
+    )) === JSON.stringify([2, 0]),
+    restoredDesk.url(),
+  );
+  await restoredDesk.close();
   await generic.close();
   await s.close();
   // A native sandbox bumper changes the previously successful canopy delivery.

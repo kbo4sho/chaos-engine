@@ -157,6 +157,7 @@ export async function verifyToolCourse(home, { url, record, shot, outDir }) {
   offline.on('pageerror', (err) => errors.push(err.message));
   await offline.setOfflineMode(true);
   await offline.goto(pathToFileURL(file).href);
+  await offline.waitForSelector('#replay', { visible: true });
   await offline.click('#replay');
   await offline.waitForFunction(() => document.querySelector('#pilot').dataset.state === 'won', {
     timeout: 18000,
