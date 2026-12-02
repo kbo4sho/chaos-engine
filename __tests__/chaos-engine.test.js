@@ -4952,7 +4952,7 @@ describe('Haptic Feedback', () => {
   });
 
   it('should throttle hard collision haptics', () => {
-    expect(scriptContent).toContain('if (relVel > 8 && impactBursts < 32)');
+    expect(scriptContent).toContain('if (relVel > 8 && impactBursts < (crowded ? 4 : 32))');
     expect(scriptContent).toContain('hapticThrottled(impactHaptic)');
   });
 });
@@ -4995,7 +4995,7 @@ describe('Impact Combo System', () => {
   });
 
   it('should hook combos into collision energy and decay them over time', () => {
-    expect(scriptContent).toContain('registerImpactCombo(relVel, px, py)');
+    expect(scriptContent).toContain('registerImpactCombo(relVel, px, py, comboBudget > 0)');
     expect(scriptContent).toContain('if (comboTimer > 0) {');
     expect(scriptContent).toContain('comboTimer--');
     expect(scriptContent).toContain('if (comboTimer <= 0) comboCount = 0');

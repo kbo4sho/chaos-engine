@@ -3,7 +3,7 @@ import Rapier, { readBodyMotion } from '../vendor/rapier-0.19.3.js';
 import '../engine/physics.js';
 
 await Rapier.init();
-const { Engine, Bodies, Body, Composite, Constraint, Events, Query, Sleeping, Vector, STEP_MS, MAX_STEPS } =
+const { Engine, Bodies, Body, Composite, Constraint, Events, Query, Sleeping, Vector, STEP_MS, MAX_STEPS, CROWD_SIZE } =
   globalThis.ChaosPhysics;
 globalThis.ChaosPhysics.initialize(Rapier, readBodyMotion);
 
@@ -82,7 +82,7 @@ describe('Rapier sandbox integration', () => {
     expect(box.position.x).toBeGreaterThan(x + 15);
   });
 
-  it('compacts render instances and removes connected joints and collision records', () => {
+  it('keeps render instances current and compacts them when a connected body is removed', () => {
     const engine = create();
     const a = Bodies.circle(100, 20, 10), b = Bodies.rectangle(200, 20, 25, 25);
     const joint = Constraint.create({ bodyA: a, bodyB: b, length: 100 });
@@ -91,6 +91,9 @@ describe('Rapier sandbox integration', () => {
     const render = Engine.renderState(engine);
     expect(render.count).toBe(2);
     expect(render.shape.slice(0, 2)).toEqual(Uint8Array.of(1, 2));
+    expect(render.halfX.slice(0, 2)).toEqual(Float32Array.of(10, 12.5));
+    Body.setVelocity(b, { x: 6, y: 0 });
+    expect(render.vx[1]).toBe(6);
     Composite.remove(engine.world, a, true);
     expect(Composite.get(engine.world, a.id, 'body')).toBeNull();
     expect(Composite.allConstraints(engine.world)).toEqual([]);
@@ -110,6 +113,27 @@ describe('Rapier sandbox integration', () => {
     Composite.add(world, body);
     Composite.remove(world, body);
     expect(changes).toEqual([['afterAdd', body], ['afterRemove', null]]);
+  });
+
+  it('finds edited and moving bodies in tap order at their current positions', () => {
+    const engine = create();
+    engine.gravity.y = 0;
+    const a = Bodies.circle(100, 100, 4), b = Bodies.rectangle(100, 100, 8, 8);
+    const point = { x: 100, y: 100 };
+    const hitsAt = point => Query.point(Query.nearby(engine.world, point, 0), point);
+    Composite.add(engine.world, [a, b]);
+    expect(hitsAt(point)).toEqual([a, b]);
+    Body.setPosition(b, { x: 300, y: 100 });
+    Body.scale(b, 2, 2);
+    expect(hitsAt(point)).toEqual([a]);
+    expect(hitsAt({ x: 307, y: 100 })).toEqual([b]);
+
+    Body.setVelocity(b, { x: 12, y: 0 });
+    ticks(engine, 2);
+    expect(hitsAt(b.position)).toEqual([b]);
+    expect(hitsAt({ x: 307, y: 100 })).toEqual([]);
+    Composite.remove(engine.world, b);
+    expect(hitsAt(b.position)).toEqual([]);
   });
 
   it('holds a revolute anchor while leaving rotation free', () => {
@@ -155,5 +179,22 @@ describe('Rapier sandbox integration', () => {
     ticks(engine, 4);
     expect(ball.position.x).toBeLessThan(160);
     expect(impacts).toBe(1);
+  });
+
+  it('retains the launch clamp and fast projectile collision in a crowd', () => {
+    const engine = create();
+    engine.gravity.y = 0;
+    const barrier = Bodies.rectangle(160, 150, 3, 200, { isStatic: true });
+    const ball = Bodies.circle(120, 150, 6, { restitution: 0.82 });
+    Composite.add(engine.world, [barrier, ball]);
+    for (let i = 2; i < CROWD_SIZE; i++) {
+      Composite.add(engine.world, Bodies.circle(300 + i * 10, 0, 4, { isSleeping: true }));
+    }
+
+    Body.setVelocity(ball, { x: 500, y: 0 });
+    expect(ball.speed).toBe(180);
+    ticks(engine, 3);
+    expect(ball.position.x).toBeLessThan(160);
+    expect(ball.velocity.x).toBeLessThan(0);
   });
 });

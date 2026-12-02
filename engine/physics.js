@@ -10,6 +10,9 @@ globalThis.ChaosPhysics = (() => {
   const TOP_SPEED = 180;
   const FORCE_SPEED = 72;
   const CCD_SPEED = 18;
+  const CROWD_SIZE = 500;
+  const SMALL_CCD_PX = 24;
+  const SOFT_CCD_METRES = 0.06;
   const TAU = 2 * Math.PI;
   const DEFAULT_GROUPS = 0x0001ffff;
   const machineActuators = new Set(['cam', 'elevator', 'piston', 'pinwheel', 'hatch']);
@@ -185,7 +188,15 @@ globalThis.ChaosPhysics = (() => {
   function buildGeometry(body) {
     const record = metadata(body);
     record.local = localPoints(inferShape(body));
-    body.vertices = record.local.map((_, index) => ({ x: 0, y: 0, index, body, isInternal: false }));
+    record.vertices = record.local.map((_, index) => ({ x: 0, y: 0, index, body, isInternal: false }));
+    if (body.circleRadius && body.parts.length === 1) {
+      record.vertexX = NaN;
+      Object.defineProperty(body, 'vertices', { enumerable: true, configurable: true, get: circleVertices });
+    } else {
+      Object.defineProperty(body, 'vertices', {
+        enumerable: true, configurable: true, writable: true, value: record.vertices
+      });
+    }
     record.x = NaN;
     if (body.parts.length > 1) {
       record.parts = [];
@@ -200,18 +211,41 @@ globalThis.ChaosPhysics = (() => {
     return record;
   }
 
-  function updateGeometry(body) {
-    const record = metadata(body);
+  function circleVertices() {
+    const record = records.get(this);
+    const { x, y } = this.position;
+    const angle = this.angle;
+    if (x !== record.vertexX || y !== record.vertexY || angle !== record.vertexAngle) {
+      record.vertexX = x;
+      record.vertexY = y;
+      record.vertexAngle = angle;
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      for (let i = 0; i < record.local.length; i++) {
+        const point = record.local[i], vertex = record.vertices[i];
+        vertex.x = x + point.x * cos - point.y * sin;
+        vertex.y = y + point.x * sin + point.y * cos;
+      }
+    }
+    return record.vertices;
+  }
+
+  function updateGeometry(body, record = metadata(body)) {
     const { x, y } = body.position;
     const angle = body.angle;
     if (x === record.x && y === record.y && angle === record.angle) return;
     record.x = x;
     record.y = y;
     record.angle = angle;
+    if (body.circleRadius && !record.parts) {
+      const r = body.circleRadius;
+      body.bounds.min.x = x - r; body.bounds.min.y = y - r;
+      body.bounds.max.x = x + r; body.bounds.max.y = y + r;
+      return;
+    }
     const cos = Math.cos(angle), sin = Math.sin(angle);
     let lx = Infinity, ly = Infinity, hx = -Infinity, hy = -Infinity;
     for (let i = 0; i < record.local.length; i++) {
-      const point = record.local[i], vertex = body.vertices[i];
+      const point = record.local[i], vertex = record.vertices[i];
       const px = vertex.x = x + point.x * cos - point.y * sin;
       const py = vertex.y = y + point.x * sin + point.y * cos;
       lx = Math.min(lx, px);
@@ -234,7 +268,6 @@ globalThis.ChaosPhysics = (() => {
     }
     body.bounds.min.x = lx; body.bounds.min.y = ly;
     body.bounds.max.x = hx; body.bounds.max.y = hy;
-    collectRender(record);
   }
 
   const Bodies = {
@@ -293,15 +326,18 @@ globalThis.ChaosPhysics = (() => {
       engine.backend.bodies.raw.rbSetLinvel(record.rigid.handle, engine.rawVector, wake);
     }
     if (wake && !body.isStatic && (x !== 0 || y !== 0)) body.isSleeping = false;
+    collectRender(record);
   }
 
   function setSpin(body, spin, wake = true) {
     body.angularVelocity = spin;
     body.angularSpeed = Math.abs(spin);
     body.anglePrev = body.angle - spin;
-    const rigid = metadata(body).rigid;
+    const record = metadata(body);
+    const rigid = record.rigid;
     if (rigid) rigid.setAngvel(spin * 60, wake);
     if (wake && !body.isStatic && spin !== 0) body.isSleeping = false;
+    collectRender(record);
   }
 
   function updateMass(record) {
@@ -366,6 +402,10 @@ globalThis.ChaosPhysics = (() => {
     },
     setVelocity(body, value) { setVelocity(body, value.x, value.y); },
     setAngularVelocity(body, value) { setSpin(body, value); },
+    setRenderColor(body, color) {
+      body.render.color = color;
+      collectRender(metadata(body));
+    },
     setPosition(body, position, updateVelocity = false) {
       const dx = position.x - body.position.x, dy = position.y - body.position.y;
       if (dx === 0 && dy === 0) return;
@@ -375,13 +415,15 @@ globalThis.ChaosPhysics = (() => {
       body.positionPrev.y += dy;
       const record = metadata(body);
       if (record.rigid) {
+        record.engine.unsynced.add(record);
         const raw = record.engine.backend.bodies.raw;
         const handle = record.rigid.handle;
         if (record.kinematic && updateVelocity) raw.rbSetNextKinematicTranslation(handle, position.x / SCALE, position.y / SCALE);
         else raw.rbSetTranslation(handle, position.x / SCALE, position.y / SCALE, updateVelocity);
       }
       if (updateVelocity) setVelocity(body, dx, dy);
-      updateGeometry(body);
+      updateGeometry(body, record);
+      collectRender(record);
     },
     translate(body, translation, updateVelocity = false) {
       Body.setPosition(body, Vector.add(body.position, translation), updateVelocity);
@@ -393,11 +435,13 @@ globalThis.ChaosPhysics = (() => {
       body.anglePrev += delta;
       const record = metadata(body);
       if (record.rigid) {
+        record.engine.unsynced.add(record);
         if (record.kinematic && updateVelocity) record.rigid.setNextKinematicRotation(angle);
         else record.rigid.setRotation(angle, updateVelocity);
       }
       if (updateVelocity) setSpin(body, delta);
-      updateGeometry(body);
+      updateGeometry(body, record);
+      collectRender(record);
     },
     setStatic(body, isStatic) {
       if (body.isStatic === isStatic) return;
@@ -434,9 +478,12 @@ globalThis.ChaosPhysics = (() => {
       updateMass(metadata(body));
     },
     applyForce(body, position, force) {
+      Body.applyForceXY(body, position, force.x, force.y);
+    },
+    applyForceXY(body, position, x, y) {
       if (body.isStatic) return;
       const scale = metadata(body).engine?.forceScale ?? 1;
-      const fx = force.x * scale, fy = force.y * scale;
+      const fx = x * scale, fy = y * scale;
       body.force.x += fx;
       body.force.y += fy;
       body.torque += (position.x - body.position.x) * fy - (position.y - body.position.y) * fx;
@@ -461,16 +508,19 @@ globalThis.ChaosPhysics = (() => {
         shapeInfo(shape).inertia / Math.max(0.0001, oldInertia));
       buildGeometry(body);
       if (record.rigid) {
+        record.engine.unsynced.add(record);
         detachColliders(record);
         attachColliders(record);
         updateMass(record);
       }
-      updateGeometry(body);
+      updateGeometry(body, record);
+      collectRender(record);
     }
   };
 
   const Sleeping = {
     set(body, value) {
+      if (body.isStatic || body.isSleeping === value) return;
       const record = metadata(body);
       body.isSleeping = value;
       if (value) {
@@ -478,6 +528,7 @@ globalThis.ChaosPhysics = (() => {
         setSpin(body, 0, false);
         if (record.rigid) record.rigid.sleep();
       } else if (record.rigid) record.rigid.wakeUp();
+      collectRender(record);
     }
   };
 
@@ -597,7 +648,43 @@ globalThis.ChaosPhysics = (() => {
     return true;
   }
 
+  function addRegionBody(engine, record) {
+    if (record.query === engine.querySerial) return;
+    record.query = engine.querySerial;
+    const body = record.body, bounds = body.bounds;
+    if (bounds.max.x >= engine.queryMinX && bounds.min.x <= engine.queryMaxX &&
+        bounds.max.y >= engine.queryMinY && bounds.min.y <= engine.queryMaxY) {
+      engine.queryHits.push(body);
+    }
+  }
+
+  function bodyOrder(a, b) { return records.get(a).order - records.get(b).order; }
+
   const Query = {
+    // The result is scratch storage until the next region query on this world.
+    region(world, minX, minY, maxX, maxY) {
+      const engine = world.engine;
+      if (!engine?.ready) return Composite.allBodies(world);
+      const { backend, queryCenter, queryHalfSize, queryHits } = engine;
+      engine.querySerial++;
+      engine.queryMinX = minX; engine.queryMaxX = maxX;
+      engine.queryMinY = minY; engine.queryMaxY = maxY;
+      queryHits.length = 0;
+      queryCenter.x = (maxX + minX) / (2 * SCALE);
+      queryCenter.y = (maxY + minY) / (2 * SCALE);
+      queryHalfSize.x = (maxX - minX + 0.2) / (2 * SCALE);
+      queryHalfSize.y = (maxY - minY + 0.2) / (2 * SCALE);
+      backend.broadPhase.raw.collidersWithAabbIntersectingAabb(backend.narrowPhase.raw, backend.bodies.raw,
+        backend.colliders.raw, queryCenter, queryHalfSize, engine.onRegionHit);
+      // New/resized/teleported bodies can be queried before the next tick updates
+      // the native tree. Confirm current JS bounds for both sources.
+      for (const record of engine.unsynced) addRegionBody(engine, record);
+      return queryHits;
+    },
+    nearby(world, point, radius) {
+      const hits = Query.region(world, point.x - radius, point.y - radius, point.x + radius, point.y + radius);
+      return world.engine?.ready ? hits.sort(bodyOrder) : hits;
+    },
     point(bodies, point) {
       const hits = [];
       for (const body of bodies) {
@@ -642,6 +729,7 @@ globalThis.ChaosPhysics = (() => {
       x: new Float32Array(capacity), y: new Float32Array(capacity), angle: new Float32Array(capacity),
       vx: new Float32Array(capacity), vy: new Float32Array(capacity), spin: new Float32Array(capacity),
       sizeX: new Float32Array(capacity), sizeY: new Float32Array(capacity),
+      halfX: new Float32Array(capacity), halfY: new Float32Array(capacity),
       shape: new Uint8Array(capacity), color: new Uint32Array(capacity),
       flags: new Uint8Array(capacity) };
   }
@@ -675,6 +763,14 @@ globalThis.ChaosPhysics = (() => {
     }
     target.sizeX[slot] = maxX - minX;
     target.sizeY[slot] = maxY - minY;
+    target.halfX[slot] = (maxX - minX) * 0.5;
+    target.halfY[slot] = (maxY - minY) * 0.5;
+    record.ccdSize = Math.min(target.sizeX[slot], target.sizeY[slot]);
+    record.ccdThreshold = Math.min(CCD_SPEED, record.ccdSize * 0.85);
+    record.crowdForceLimit = Math.min(FORCE_SPEED,
+      Math.max(7, record.ccdSize * 0.75) + Math.max(0, record.ccdSize - 16) * 4);
+    record.crowdImpulse = record.ccdSize <= 16 && body.parts.length === 1 &&
+      (body.render.type === 'ball' || body.isFragment);
   }
 
   function reserveInstances(engine) {
@@ -701,11 +797,10 @@ globalThis.ChaosPhysics = (() => {
   function addCollider(record, part, x, y, angle) {
     const desc = colliderDesc(part)
       .setTranslation(x / SCALE, y / SCALE).setRotation(angle).setDensity(0)
-      .setActiveEvents(rapier.ActiveEvents.COLLISION_EVENTS)
       .setRestitutionCombineRule(rapier.CoefficientCombineRule.Max)
       .setFrictionCombineRule(rapier.CoefficientCombineRule.Min);
     const collider = record.engine.backend.createCollider(desc, record.rigid);
-    const entry = { record, part, collider, contacts: new Map() };
+    const entry = { record, part, collider };
     record.colliders.push(entry);
     record.engine.colliderEntries.set(collider.handle, entry);
   }
@@ -718,6 +813,7 @@ globalThis.ChaosPhysics = (() => {
     record.friction = NaN;
     record.restitution = NaN;
     record.isSensor = undefined;
+    record.contactEvents = undefined;
     collectShape(record);
     synchronizeConfig(record);
   }
@@ -725,7 +821,6 @@ globalThis.ChaosPhysics = (() => {
   function detachColliders(record) {
     const engine = record.engine;
     for (const entry of record.colliders) {
-      for (const pair of entry.contacts.values()) dropPair(engine, pair);
       engine.colliderEntries.delete(entry.collider.handle);
       engine.backend.removeCollider(entry.collider, true);
     }
@@ -739,7 +834,10 @@ globalThis.ChaosPhysics = (() => {
     reserveInstances(engine);
     record.engine = engine;
     record.slot = engine.renderBodies.count++;
+    record.order = engine.nextBodyOrder++;
+    record.query = 0;
     record.css = null;
+    engine.unsynced.add(record);
     engine.renderRecords.push(record);
     reservePairs(engine, engine.renderRecords.length * 8);
 
@@ -759,6 +857,7 @@ globalThis.ChaosPhysics = (() => {
     record.trail.length = 0;
     record.rigid = engine.backend.createRigidBody(desc);
     record.ccd = false;
+    record.softCcd = false;
     record.air = NaN;
     attachColliders(record);
     updateMass(record);
@@ -774,6 +873,7 @@ globalThis.ChaosPhysics = (() => {
       if (link.bodyA === body || link.bodyB === body) Composite.remove(engine.world, link);
     }
     detachColliders(record);
+    engine.unsynced.delete(record);
     engine.backend.removeRigidBody(record.rigid);
     record.rigid = null;
     record.engine = null;
@@ -806,6 +906,18 @@ globalThis.ChaosPhysics = (() => {
       rigid.setLinearDamping(damping);
       rigid.setAngularDamping(damping);
     }
+    const sample = Boolean(record.engine.sampleContacts) && !body.isSensor;
+    if (record.sampleContact !== sample || record.contactEvents === undefined) {
+      record.sampleContact = sample;
+      const basic = body.render.type === 'ball' || (body.render.type === 'block' && body.isFragment);
+      // Plain crowd contacts share a visual/audio budget. Tools, intact blocks,
+      // and lessons always get the contact transitions needed for gameplay.
+      const contactEvents = !sample || !basic || (Math.imul(body.id ^ (body.id >>> 4), 0x9e3779b1) >>> 29) === 0;
+      for (let i = 0; i < record.colliders.length; i++) {
+        record.colliders[i].collider.setActiveEvents(contactEvents ? rapier.ActiveEvents.COLLISION_EVENTS : 0);
+      }
+      record.contactEvents = contactEvents;
+    }
     const groups = interactionGroups(body.collisionFilter);
     const custom = Boolean(body.collisionFilter.group);
     if (record.groups === groups && record.custom === custom && record.friction === body.friction &&
@@ -826,6 +938,7 @@ globalThis.ChaosPhysics = (() => {
       collider.setFriction(friction);
       collider.setRestitution(within(body.restitution, 0, 1.2));
     }
+    collectRender(record);
   }
 
   function reservePairs(engine, count) {
@@ -834,65 +947,39 @@ globalThis.ChaosPhysics = (() => {
     engine.pairCapacity = Math.max(count, target * 2);
     for (let i = target; i < engine.pairCapacity; i++) {
       const point = { x: 0, y: 0 };
-      engine.freePairs.push({ bodyA: null, bodyB: null, a: null, b: null,
-        isActive: false, index: -1, isSensor: false, impactSpeed: 0,
+      engine.freePairs.push({ bodyA: null, bodyB: null, isSensor: false, impactSpeed: 0,
         collision: { supports: [point], supportCount: 1 } });
     }
   }
 
-  function dropPair(engine, pair) {
-    pair.isActive = false;
-    pair.a.contacts.delete(pair.b.collider.handle);
-    pair.b.contacts.delete(pair.a.collider.handle);
-    const list = engine.pairs.list;
-    const last = list.pop();
-    if (last !== pair) {
-      list[pair.index] = last;
-      last.index = pair.index;
-    }
-    pair.index = -1;
-    engine.releasedPairs.push(pair);
-  }
-
   function recyclePairs(engine) {
-    const released = engine.releasedPairs;
-    for (let i = 0; i < released.length; i++) {
-      const pair = released[i];
-      pair.a = pair.b = pair.bodyA = pair.bodyB = null;
+    const starts = engine.starts;
+    for (let i = 0; i < starts.length; i++) {
+      const pair = starts[i];
+      pair.bodyA = pair.bodyB = null;
       engine.freePairs.push(pair);
     }
-    released.length = 0;
+    starts.length = 0;
   }
 
   function queueCollision(engine, first, second, started) {
+    if (!started) return;
     const a = engine.colliderEntries.get(first), b = engine.colliderEntries.get(second);
     if (!a || !b) return;
-    const existing = a.contacts.get(second);
-    if (!started) {
-      if (existing) dropPair(engine, existing);
-      return;
-    }
-    if (existing) return;
     const pair = engine.freePairs.pop();
     if (!pair) {
       engine.droppedContacts++;
       return;
     }
-    pair.a = a; pair.b = b;
     pair.bodyA = a.record.body; pair.bodyB = b.record.body;
     pair.isSensor = pair.bodyA.isSensor || pair.bodyB.isSensor;
-    pair.isActive = true;
-    pair.index = engine.pairs.list.length;
-    a.contacts.set(second, pair);
-    b.contacts.set(first, pair);
-    engine.pairs.list.push(pair);
-    engine.starts.push(pair);
     const dx = a.record.preVX - b.record.preVX, dy = a.record.preVY - b.record.preVY;
     pair.impactSpeed = Math.sqrt(dx * dx + dy * dy);
+    updateContactPoint(pair, a.part, b.part);
+    engine.starts.push(pair);
   }
 
-  function updateContactPoint(pair) {
-    const a = pair.a.part, b = pair.b.part;
+  function updateContactPoint(pair, a, b) {
     const point = pair.collision.supports[0];
     const minX = Math.max(a.bounds.min.x, b.bounds.min.x), maxX = Math.min(a.bounds.max.x, b.bounds.max.x);
     const minY = Math.max(a.bounds.min.y, b.bounds.min.y), maxY = Math.min(a.bounds.max.y, b.bounds.max.y);
@@ -964,7 +1051,7 @@ globalThis.ChaosPhysics = (() => {
     }
   }
 
-  function configureStep(engine, record) {
+  function configureStep(engine, record, gravityX, gravityY) {
     const { body, rigid } = record;
     synchronizeConfig(record);
     record.preVX = body.velocity.x;
@@ -975,24 +1062,27 @@ globalThis.ChaosPhysics = (() => {
     const handle = rigid.handle;
     let fx = body.force.x, fy = body.force.y;
     const torque = body.torque;
-    const gx = engine.gravity.x * engine.gravity.scale, gy = engine.gravity.y * engine.gravity.scale;
     const moves = !body.isSleeping || fx || fy;
-    const limit = Math.max(FORCE_SPEED, body.speed);
+    // The smallest pieces can otherwise gain several body widths of speed
+    // from a single blast. Keep force-driven motion local enough for
+    // discrete contacts in crowds and keep commanded launches intact.
+    const forceLimit = engine.crowded ? record.crowdForceLimit : FORCE_SPEED;
+    const limit = Math.max(forceLimit, body.speed);
     if (moves) {
       if (record.machineTiming) {
         const retention = 1 - body.frictionAir;
         record.preVX *= retention;
         record.preVY *= retention;
       }
-      record.preVX += (gx + fx * body.inverseMass) * STEP_MS_SQUARED;
-      record.preVY += (gy + fy * body.inverseMass) * STEP_MS_SQUARED;
+      record.preVX += gravityX + fx * body.inverseMass * STEP_MS_SQUARED;
+      record.preVY += gravityY + fy * body.inverseMass * STEP_MS_SQUARED;
       const speedSquared = record.preVX * record.preVX + record.preVY * record.preVY;
       if (speedSquared > limit * limit) {
         const ratio = limit / Math.sqrt(speedSquared);
         record.preVX *= ratio;
         record.preVY *= ratio;
-        fx = ((record.preVX - body.velocity.x) / STEP_MS_SQUARED - gx) * body.mass;
-        fy = ((record.preVY - body.velocity.y) / STEP_MS_SQUARED - gy) * body.mass;
+        fx = (record.preVX - body.velocity.x - gravityX) * body.mass / STEP_MS_SQUARED;
+        fy = (record.preVY - body.velocity.y - gravityY) * body.mass / STEP_MS_SQUARED;
       }
     }
     // Workbench actuators use the end-of-tick velocity for travel. Integrate
@@ -1008,6 +1098,15 @@ globalThis.ChaosPhysics = (() => {
       raw.rbResetForces(handle, false);
       raw.rbResetTorques(handle, false);
     }
+    if (engine.crowded && record.crowdImpulse && !record.machineTiming && !torque && (fx || fy)) {
+      // The crowd solver integrates one interval. Apply its linear impulse
+      // up front instead of setting and clearing a persistent WASM force.
+      engine.rawVector.x = (record.preVX - gravityX) * SPEED_SCALE;
+      engine.rawVector.y = (record.preVY - gravityY) * SPEED_SCALE;
+      raw.rbSetLinvel(handle, engine.rawVector, body.isSleeping);
+      body.force.x = body.force.y = 0;
+      fx = fy = 0;
+    }
     record.hadForce = !record.machineTiming && (fx !== 0 || fy !== 0 || torque !== 0);
     if (record.hadForce) {
       engine.rawVector.x = fx * FORCE_SCALE;
@@ -1016,11 +1115,18 @@ globalThis.ChaosPhysics = (() => {
       if (torque) raw.rbAddTorque(handle, torque * FORCE_SCALE / SCALE, true);
       body.force.x = body.force.y = body.torque = 0;
     }
-    const ccd = body.isBullet || Math.max(Math.abs(record.preVX), Math.abs(record.preVY)) >
-      Math.min(CCD_SPEED, Math.min(body.bounds.max.x - body.bounds.min.x, body.bounds.max.y - body.bounds.min.y) * 0.85);
-    if (Boolean(ccd) !== record.ccd) {
-      record.ccd = Boolean(ccd);
-      rigid.enableCcd(record.ccd);
+    const speed = Math.max(Math.abs(record.preVX), Math.abs(record.preVY));
+    const fast = speed > record.ccdThreshold;
+    const hard = Boolean(body.isBullet) || fast && (!engine.crowded || record.machineTiming ||
+      body.speed > Math.max(40, record.ccdSize * 2 + 10));
+    if (hard !== record.ccd) {
+      record.ccd = hard;
+      raw.rbEnableCcd(handle, hard);
+    }
+    const soft = engine.crowded && !hard && speed > 12 && record.ccdSize < SMALL_CCD_PX;
+    if (soft !== record.softCcd) {
+      record.softCcd = soft;
+      raw.rbSetSoftCcdPrediction(handle, soft ? SOFT_CCD_METRES : 0);
     }
   }
 
@@ -1054,7 +1160,7 @@ globalThis.ChaosPhysics = (() => {
       body.velocity.y = vy;
       body.speed = speed;
     }
-    updateGeometry(body);
+    updateGeometry(body, record);
     collectRender(record);
   }
 
@@ -1066,6 +1172,13 @@ globalThis.ChaosPhysics = (() => {
     engine.anchor = backend.createRigidBody(rapier.RigidBodyDesc.fixed());
     engine.rawVector = rapier.VectorOps.intoRaw({ x: 0, y: 0 });
     engine.rawGravity = rapier.VectorOps.intoRaw({ x: 0, y: 0 });
+    engine.queryCenter = rapier.VectorOps.intoRaw({ x: 0, y: 0 });
+    engine.queryHalfSize = rapier.VectorOps.intoRaw({ x: 0, y: 0 });
+    engine.onRegionHit = handle => {
+      const entry = engine.colliderEntries.get(handle);
+      if (entry) addRegionBody(engine, entry.record);
+      return true;
+    };
     const collisionAllowed = (a, b) => {
       const first = engine.colliderEntries.get(a)?.record.body;
       const second = engine.colliderEntries.get(b)?.record.body;
@@ -1088,17 +1201,27 @@ globalThis.ChaosPhysics = (() => {
     emit(engine, 'beforeSolve');
 
     const { renderRecords, gravity, rawGravity, hooks } = engine;
+    engine.crowded = renderRecords.length >= CROWD_SIZE && engine.enableSleeping;
+    engine.sampleContacts = engine.crowded && engine.crowdContactEffects && !engine.needsAllContacts?.();
     const links = engine.world.constraints;
     for (let i = 0; i < links.length; i++) updateJoint(engine, links[i]);
-    for (let i = 0; i < renderRecords.length; i++) configureStep(engine, renderRecords[i]);
+    const gx = gravity.x * gravity.scale, gy = gravity.y * gravity.scale;
+    const gravityX = gx * STEP_MS_SQUARED, gravityY = gy * STEP_MS_SQUARED;
+    for (let i = 0; i < renderRecords.length; i++) configureStep(engine, renderRecords[i], gravityX, gravityY);
 
-    rawGravity.x = gravity.x * gravity.scale * FORCE_SCALE;
-    rawGravity.y = gravity.y * gravity.scale * FORCE_SCALE;
-    backend.numSolverIterations = engine.positionIterations;
+    rawGravity.x = gx * FORCE_SCALE;
+    rawGravity.y = gy * FORCE_SCALE;
+    const iterations = engine.crowded ? 1 : engine.positionIterations;
+    if (engine.solverIterations !== iterations) {
+      engine.solverIterations = iterations;
+      backend.numSolverIterations = iterations;
+      backend.maxCcdSubsteps = engine.crowded ? 1 : 2;
+    }
     backend.physicsPipeline.raw.stepWithEvents(rawGravity, backend.integrationParameters.raw,
       backend.islands.raw, backend.broadPhase.raw, backend.narrowPhase.raw, backend.bodies.raw,
       backend.colliders.raw, backend.impulseJoints.raw, backend.multibodyJoints.raw,
       backend.ccdSolver.raw, engine.queue.raw, hooks, hooks.filterContactPair, hooks.filterIntersectionPair);
+    engine.unsynced.clear();
 
     for (let i = 0; i < renderRecords.length; i++) readMotion(engine, renderRecords[i]);
     for (let i = 0; i < links.length; i++) {
@@ -1106,10 +1229,7 @@ globalThis.ChaosPhysics = (() => {
       if (link.stiffness === 0 && link.damping > 0) applySpring(link, link.bodyA, link.bodyB);
     }
     engine.queue.drainCollisionEvents(engine.onCollision);
-    const pairs = engine.pairs.list;
-    for (let i = 0; i < pairs.length; i++) updateContactPoint(pairs[i]);
     if (engine.starts.length) emit(engine, 'collisionStart', engine.starts);
-    engine.starts.length = 0;
     recyclePairs(engine);
     emit(engine, 'afterUpdate');
     engine.stepCount++;
@@ -1124,9 +1244,10 @@ globalThis.ChaosPhysics = (() => {
         enableSleeping: true, positionIterations: 4, velocityIterations: 4, ...options,
         ready: false, accumulator: 0, stepCount: 0, forceScale: 1,
         listeners: Object.create(null), event: { source: null, name: '', timestamp: 0, delta: 0, pairs: null },
-        pairs: { list: [] }, freePairs: [], releasedPairs: [], starts: [],
+        freePairs: [], starts: [],
         pairCapacity: 0, droppedContacts: 0, colliderEntries: new Map(),
-        renderRecords: [], renderBodies: instances(256), motion: new Float64Array(6)
+        renderRecords: [], renderBodies: instances(256), motion: new Float64Array(6),
+        nextBodyOrder: 0, unsynced: new Set(), querySerial: 0, queryHits: []
       };
       world.engine = engine;
       engine.event.source = engine;
@@ -1150,15 +1271,9 @@ globalThis.ChaosPhysics = (() => {
       engine.accumulator = 0;
       if (!engine.ready) return;
       engine.queue.clear();
-      for (let i = engine.pairs.list.length - 1; i >= 0; i--) dropPair(engine, engine.pairs.list[i]);
-      engine.starts.length = 0;
       recyclePairs(engine);
     },
-    renderState(engine) {
-      const records = engine.renderRecords;
-      for (let i = 0; i < records.length; i++) collectRender(records[i]);
-      return engine.renderBodies;
-    },
+    renderState(engine) { return engine.renderBodies; },
     dispose(engine) {
       if (!engine.ready) {
         pending.delete(engine);
@@ -1168,6 +1283,8 @@ globalThis.ChaosPhysics = (() => {
       Engine.clear(engine);
       engine.rawVector.free();
       engine.rawGravity.free();
+      engine.queryCenter.free();
+      engine.queryHalfSize.free();
       engine.queue.free();
       engine.backend.free();
       engine.ready = false;
@@ -1175,5 +1292,5 @@ globalThis.ChaosPhysics = (() => {
   };
 
   return { Engine, Bodies, Body, Composite, Constraint, Vector, Bounds, Detector, Events, Query, Sleeping, Common,
-    STEP_MS, MAX_STEPS, initialize };
+    STEP_MS, MAX_STEPS, CROWD_SIZE, initialize };
 })();

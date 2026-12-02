@@ -1000,11 +1000,13 @@ describe('Syrup tool with Rapier2D physics', () => {
   });
 
   it('lets gravity carry parts through the pool without a solid collision or freezing them', () => {
-    const api=setup(); api.run('engine.gravity.y=1'); api.step(20);
+    const api=setup();
+    api.run("window.poolContacts=0; Events.on(engine, 'collisionStart', ({pairs}) => { poolContacts += pairs.length; }); engine.gravity.y=1");
+    api.step(20);
     expect(api.run('payload.position.y')).toBeGreaterThan(315);
     expect(api.run('payload.velocity.y')).toBeGreaterThan(1);
     expect(api.run('payload.velocity.y')).toBeLessThan(2);
-    expect(api.run('engine.pairs.list.length')).toBe(0);
+    expect(api.run('poolContacts')).toBe(0);
     expect(api.run('[payload.isStatic,payload.isSleeping]')).toEqual([false,false]);
   });
 

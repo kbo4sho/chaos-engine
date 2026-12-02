@@ -49,7 +49,7 @@ function inject(html, from, to) {
 
 function instrument(html) {
   const start = 'function randomExplosion() {';
-  const end = '\n  const allBodies = Composite.allBodies(world);';
+  const end = '\n  const allBodies = ';
   const offset = html.indexOf(start);
   const middle = html.indexOf(end, offset);
   if (offset < 0 || middle < 0) throw new Error('Sandbox explosion path missing');
@@ -75,10 +75,10 @@ function instrument(html) {
 function installBench({ loop, spawnToolAt, randomExplosion, canvas, Body, Composite, Engine, world, particleCount, steps, ready }) {
   let physics = 0, renderStart = 0, render = 0;
   const update = Engine.update;
-  Engine.update = function (...args) {
+  Engine.update = function (engine, elapsed) {
     const start = performance.now();
     try {
-      return update(...args);
+      return update(engine, elapsed);
     } finally {
       physics += performance.now() - start;
     }
@@ -125,16 +125,21 @@ function installBench({ loop, spawnToolAt, randomExplosion, canvas, Body, Compos
             // Real chaos impulses remain active in each scenario. Refill using
             // the same particle generator without adding extra impulses per load.
             if (frame > 0 && timestamp % 240 < timestamp - lastTimestamp) randomExplosion();
+            const refillStart = performance.now();
             if (particles > particleCount()) randomExplosion(particles - particleCount());
+            const refillMs = performance.now() - refillStart;
             minLiveParticles = Math.min(minLiveParticles, particleCount());
             maxLiveParticles = Math.max(maxLiveParticles, particleCount());
             physics = 0;
             render = 0;
+            const stepsBefore = steps();
             nextLoop(timestamp);
             if (frame >= warmup) {
+              const frameMs = performance.now() - start;
               samples.push({
-                intervalMs: timestamp - lastTimestamp, frameMs: performance.now() - start,
-                physicsMs: physics, renderMs: render
+                intervalMs: timestamp - lastTimestamp, frameMs, physicsMs: physics, renderMs: render,
+                physicsSteps: stepsBefore === null ? 1 : steps() - stepsBefore,
+                nonRenderJSMS: Math.max(0, frameMs - physics - render - refillMs)
               });
               if (samples.length === 1 || samples.length % 8 === 0) {
                 window.__chaosBenchProgress('measurement', spawned, particleCount(), samples.length);
@@ -144,16 +149,18 @@ function installBench({ loop, spawnToolAt, randomExplosion, canvas, Body, Compos
             lastTimestamp = timestamp;
             if (samples.length < frames) return;
             window.__chaosBenchFrame = null;
-            let simulated = 0, awake = 0, motion = 0;
+            let simulated = 0, awake = 0, outsideArena = 0, motion = 0;
             for (const body of Composite.allBodies(world)) {
               if (body.isStatic) continue;
               simulated++;
               if (!body.isSleeping) awake++;
+              const { x, y } = body.position;
+              if (x < -40 || y < -40 || x > canvas.width + 40 || y > canvas.height + 40) outsideArena++;
               motion += Math.hypot(body.velocity.x, body.velocity.y);
             }
             const totalSteps = steps();
             resolve({
-              samples, elapsedMs: timestamp - firstTimestamp, simulated, awake, motion,
+              samples, elapsedMs: timestamp - firstTimestamp, simulated, awake, outsideArena, motion,
               physicsSteps: totalSteps === null ? frames : totalSteps - initialSteps,
               minLiveParticles, maxLiveParticles, endParticles: particleCount(),
               arena: [canvas.width, canvas.height],
@@ -245,7 +252,7 @@ function quantile(values, q) {
 
 function summarize(samples, scenario) {
   const complete = samples.filter(sample => sample.samples);
-  const medianOf = getValue => quantile(complete.map(getValue), 0.5);
+  const medianOf = getValue => quantile(complete.map(getValue).filter(Number.isFinite), 0.5);
   return {
     ...scenario,
     complete: complete.length,
@@ -253,6 +260,7 @@ function summarize(samples, scenario) {
     errors: samples.flatMap(sample => [...sample.errors, ...(sample.error ? [sample.error] : [])]),
     simulated: medianOf(sample => sample.simulated),
     awake: medianOf(sample => sample.awake),
+    outsideArena: medianOf(sample => sample.outsideArena),
     maxLiveParticles: medianOf(sample => sample.maxLiveParticles),
     effectiveFPS: medianOf(sample => 1000 * sample.samples.length / sample.elapsedMs),
     physicsStepsPerSecond: medianOf(sample => 1000 * sample.physicsSteps / sample.elapsedMs),
@@ -261,9 +269,12 @@ function summarize(samples, scenario) {
     intervalMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.intervalMs), 0.5)),
     intervalP95MS: medianOf(sample => quantile(sample.samples.map(frame => frame.intervalMs), 0.95)),
     physicsMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.physicsMs), 0.5)),
+    physicsStepMedianMS: medianOf(sample => quantile(sample.samples.filter(frame => frame.physicsSteps > 0)
+      .map(frame => frame.physicsMs / frame.physicsSteps), 0.5)),
     physicsMSPerStep: medianOf(sample => sample.physicsSteps > 0
       ? sample.samples.reduce((sum, frame) => sum + frame.physicsMs, 0) / sample.physicsSteps : NaN),
-    renderMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.renderMs), 0.5))
+    renderMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.renderMs), 0.5)),
+    nonRenderJSMedianMS: medianOf(sample => quantile(sample.samples.map(frame => frame.nonRenderJSMS), 0.5))
   };
 }
 
@@ -362,9 +373,6 @@ async function main(options) {
     const filename = `${options.build}-${report.measuredAt.replaceAll(':', '-')}.json`;
     const json = JSON.stringify(report, null, 2) + '\n';
     await writeFile(path.join(output, filename), json);
-    if (options.runs === 3 && options.bodies === bodyCounts && options.particles === particleCounts) {
-      await writeFile(path.join(output, options.build === 'main' ? 'before-main.json' : 'after-phase1.json'), json);
-    }
     console.table(report.scenarios.map(({ runs, errors, ...row }) => ({ ...row, errors: errors.length })));
     console.log(`Results: bench/results/${filename}`);
     if (report.scenarios.some(row => row.errors.length || (row.complete > 0 && row.simulated !== row.bodies)))

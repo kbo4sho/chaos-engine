@@ -1405,7 +1405,11 @@ function resize() {
   initCollisionHeatmap();
 }
 
-const engine = Engine.create({ enableSleeping: true });
+const engine = Engine.create({
+  enableSleeping: true,
+  crowdContactEffects: true,
+  needsAllContacts: () => lessonState.active
+});
 const world = engine.world;
 const ordinarySolver = {enableSleeping:engine.enableSleeping,positionIterations:engine.positionIterations,velocityIterations:engine.velocityIterations};
 function setMachineViewport(viewport) {
@@ -1702,7 +1706,7 @@ let shatterDebounce = new Set(); // prevent double-shattering same body
 
 // Per-body speed trails (line-based)
 const TRAIL_LENGTH = 12;
-const TRAIL_BODY_BUDGET = 900;
+const TRAIL_BODY_BUDGET = 128;
 const fireTrailColors = Array.from({ length: 32 }, (_, i) => 'rgb(255,' + Math.round(200 * (1 - i / 31)) + ',0)');
 
 // Spawn pop animation
@@ -2029,7 +2033,8 @@ function celebrateDestructionLevel(level) {
   setTimeout(() => playSound(baseFreq * 1.5, 0.2, 'sine', 0.08), 160);
 }
 
-function registerImpactCombo(relVel, x, y) {
+const comboColors = ['#ffdd00','#ff3399','#00ff41','#0abdc6','#ff6600','#cc00ff'];
+function registerImpactCombo(relVel, x, y, detailed = true) {
   if (relVel <= COMBO_MIN_REL_VELOCITY) return;
 
   comboCount = comboTimer > 0 ? comboCount + 1 : 1;
@@ -2039,19 +2044,20 @@ function registerImpactCombo(relVel, x, y) {
 
   if (comboCount < 3) return;
 
-  const pitch = Math.min(420 + comboCount * 70, 1800);
-  const volume = 0.05 + Math.min(comboCount * 0.006, 0.08);
-  playSound(pitch, 0.07, 'sine', volume);
+  if (detailed) {
+    const pitch = Math.min(420 + comboCount * 70, 1800);
+    const volume = 0.05 + Math.min(comboCount * 0.006, 0.08);
+    playSound(pitch, 0.07, 'sine', volume);
 
-  const comboColors = ['#ffdd00','#ff3399','#00ff41','#0abdc6','#ff6600','#cc00ff'];
-  const extraCount = Math.min(4 + comboCount * 2, 24);
-  for (let c = 0; c < extraCount; c++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 2.5 + Math.random() * 4;
-    particles.emit(
-      x, y, Math.cos(angle) * speed, Math.sin(angle) * speed - 2.5,
-      0.7 + Math.random() * 0.6, comboColors[Math.floor(Math.random() * comboColors.length)], 2 + Math.random() * 3, ChaosParticles.CONFETTI
-    );
+    const extraCount = Math.min(4 + comboCount * 2, 24);
+    for (let c = 0; c < extraCount; c++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 2.5 + Math.random() * 4;
+      particles.emit(
+        x, y, Math.cos(angle) * speed, Math.sin(angle) * speed - 2.5,
+        0.7 + Math.random() * 0.6, comboColors[Math.floor(Math.random() * comboColors.length)], 2 + Math.random() * 3, ChaosParticles.CONFETTI
+      );
+    }
   }
 
   if (COMBO_MILESTONES.includes(comboCount)) {
@@ -3278,7 +3284,7 @@ function spawnObject(x, y, vx=0, vy=0) {
       }
       if (existingMagnet) {
         existingMagnet.attracting = !existingMagnet.attracting;
-        existingMagnet.body.render.color = existingMagnet.attracting ? '#ff4466' : '#4466ff';
+        Body.setRenderColor(existingMagnet.body, existingMagnet.attracting ? '#ff4466' : '#4466ff');
         playSound(existingMagnet.attracting ? 600 : 400, 0.15, 'sine', 0.1);
         pointerDown = false;
         return;
@@ -4128,6 +4134,7 @@ function placePortal(x, y) {
 }
 
 // ── RANDOM EXPLOSION (CHAOS BUTTON) ──
+const explosionColors = ['#ff3333','#ff6600','#ffaa00','#ffffff','#00ff41'];
 function randomExplosion() {
   const x = 100 + Math.random() * (canvas.width - 200);
   const y = 100 + Math.random() * (canvas.height - 200);
@@ -4140,23 +4147,21 @@ function randomExplosion() {
     const speed = 3 + Math.random() * 8;
     particles.emit(
       x, y, Math.cos(angle)*speed, Math.sin(angle)*speed,
-      0.5 + Math.random()*0.8, ['#ff3333','#ff6600','#ffaa00','#ffffff','#00ff41'][Math.floor(Math.random()*5)], 2 + Math.random()*5
+      0.5 + Math.random()*0.8, explosionColors[Math.floor(Math.random()*explosionColors.length)], 2 + Math.random()*5
     );
   }
 
-  const allBodies = Composite.allBodies(world);
-  allBodies.forEach(b => {
-    if (b.isStatic) return;
+  const allBodies = Matter.Query.region(world, x - radius, y - radius, x + radius, y + radius);
+  for (const b of allBodies) {
+    if (b.isStatic) continue;
     const dx = b.position.x - x;
     const dy = b.position.y - y;
     const dist = Math.sqrt(dx*dx + dy*dy);
     if (dist < radius && dist > 0) {
       const strength = force * (1 - dist/radius);
-      Body.applyForce(b, b.position, {
-        x: (dx/dist)*strength, y: (dy/dist)*strength
-      });
+      Body.applyForceXY(b, b.position, (dx/dist)*strength, (dy/dist)*strength);
     }
-  });
+  }
   playBoom();
   shakeIntensity = 15;
   chromaticAberration = 6;
@@ -5089,7 +5094,7 @@ function addErasePoof(b) {
 }
 
 function eraseBodyAt(pos) {
-  const erasableBodies = Composite.allBodies(world).filter(isErasableBody);
+  const erasableBodies = Matter.Query.nearby(world, pos, 44).filter(isErasableBody);
   let target = Matter.Query.point(erasableBodies, pos).filter(isErasableBody).pop();
 
   if (!target) {
@@ -5322,7 +5327,7 @@ function addAnchorBurst(body, anchored) {
 }
 
 function toggleAnchorAt(pos) {
-  const anchorableBodies = Composite.allBodies(world).filter(isAnchorableBody);
+  const anchorableBodies = Matter.Query.nearby(world, pos, 46).filter(isAnchorableBody);
   let target = Matter.Query.point(anchorableBodies, pos).filter(isAnchorableBody).pop();
 
   // A forgiving fallback keeps small objects easy to hit on touch screens.
@@ -5418,7 +5423,7 @@ function showResizeFeedback(scale, growing) {
 }
 
 function resizeBodyAt(pos) {
-  const resizableBodies = Composite.allBodies(world).filter(isResizableBody);
+  const resizableBodies = Matter.Query.nearby(world, pos, 46).filter(isResizableBody);
   let target = Matter.Query.point(resizableBodies, pos).filter(isResizableBody).pop();
 
   // Keep small bodies practical to target on phones without resizing nearby assemblies.
@@ -5535,7 +5540,7 @@ function addCloneBurst(source, clone) {
 }
 
 function cloneBodyAt(pos) {
-  const cloneableBodies = Composite.allBodies(world).filter(isCloneableBody);
+  const cloneableBodies = Matter.Query.nearby(world, pos, 46).filter(isCloneableBody);
   let source = Matter.Query.point(cloneableBodies, pos).filter(isCloneableBody).pop();
 
   // Keep small bodies easy to duplicate with a fingertip-sized target.
@@ -5624,7 +5629,7 @@ function addFissionBurst(position, color) {
 }
 
 function fissionBodyAt(pos) {
-  const fissionableBodies = Composite.allBodies(world).filter(isFissionableBody);
+  const fissionableBodies = Matter.Query.nearby(world, pos, 46).filter(isFissionableBody);
   let source = Matter.Query.point(fissionableBodies, pos).filter(isFissionableBody).pop();
 
   // A fingertip-sized fallback keeps narrow dominoes and pins practical on phones.
@@ -5800,7 +5805,7 @@ function applyAlchemyMode(body, mode) {
 }
 
 function transmuteBodyAt(pos) {
-  const alchemyBodies = Composite.allBodies(world).filter(isAlchemyBody);
+  const alchemyBodies = Matter.Query.nearby(world, pos, 46).filter(isAlchemyBody);
   let target = Matter.Query.point(alchemyBodies, pos).filter(isAlchemyBody).pop();
 
   // A fingertip-sized fallback keeps narrow objects easy to transmute on phones.
@@ -5849,7 +5854,7 @@ function getStrutLength(bodyA, bodyB) {
 }
 
 function findStrutBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isStruttableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isStruttableBody);
   let target = Matter.Query.point(candidates, pos).filter(isStruttableBody).pop();
 
   // A fingertip-sized fallback keeps narrow build parts practical on phones.
@@ -5988,7 +5993,7 @@ function isHingeableBody(b) {
 }
 
 function findHingeBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isHingeableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isHingeableBody);
   let target = Matter.Query.point(candidates, pos).filter(isHingeableBody).pop();
   if (!target) {
     let nearestDist = 46;
@@ -6142,7 +6147,7 @@ function isWeldableBody(body) {
 }
 
 function findWeldBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isWeldableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isWeldableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isWeldableBody).pop();
   if (exact) return { body:exact, point:{ x:pos.x, y:pos.y } };
 
@@ -6302,7 +6307,7 @@ function isTetherableBody(body) {
 }
 
 function findTetherableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isTetherableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isTetherableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isTetherableBody).pop();
   if (exact) return { body:exact, point:{ x:pos.x, y:pos.y } };
 
@@ -6429,7 +6434,7 @@ function isSpringableBody(b) {
 }
 
 function findSpringBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isSpringableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isSpringableBody);
   let target = Matter.Query.point(candidates, pos).filter(isSpringableBody).pop();
   if (!target) {
     let nearestDist = 46;
@@ -6568,7 +6573,7 @@ function isLaunchableBody(b) {
 }
 
 function findLaunchBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isLaunchableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isLaunchableBody);
   let target = Matter.Query.point(candidates, pos).filter(isLaunchableBody).pop();
   if (!target) {
     let nearestDist = 46;
@@ -6665,7 +6670,7 @@ function isBlinkableBody(body) {
 }
 
 function findBlinkableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isBlinkableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isBlinkableBody);
   let target = Matter.Query.point(candidates, pos).filter(isBlinkableBody).pop();
   if (!target) {
     let nearestDist = 46;
@@ -6786,7 +6791,7 @@ function isSquashableBody(body) {
 }
 
 function findSquashableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isSquashableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isSquashableBody);
   let target = Matter.Query.point(candidates, pos).filter(isSquashableBody).pop();
   if (!target) {
     let nearestDist = 46;
@@ -6885,7 +6890,7 @@ function isFloatableBody(b) {
 }
 
 function findFloatableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isFloatableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isFloatableBody);
   let target = Matter.Query.point(candidates, pos).filter(isFloatableBody).pop();
   if (!target) {
     let nearestDist = 46;
@@ -6939,6 +6944,8 @@ function toggleFloatAt(pos) {
   }
 
   target.isFloating = !target.isFloating;
+  if (target.isFloating) floatingBodies.add(target);
+  else floatingBodies.delete(target);
   if (target.isFloating && liftedBodies.has(target)) {
     liftedBodies.delete(target);
     delete target.isLifted;
@@ -6958,7 +6965,7 @@ function toggleFloatAt(pos) {
 }
 
 function applyFloatForces() {
-  for (const b of Composite.allBodies(world)) {
+  for (const b of floatingBodies) {
     if (!b.isFloating || b.isStatic) continue;
     Body.applyForce(b, b.position, getFloatCounterForce(b, engine.gravity, engine.gravity.scale));
   }
@@ -6985,7 +6992,7 @@ function isPivotableBody(body) {
 }
 
 function findPivotableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isPivotableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isPivotableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isPivotableBody).pop();
   if (exact) return { body:exact, point:{ x:pos.x, y:pos.y } };
 
@@ -7088,7 +7095,7 @@ function isReversibleBody(body) {
 }
 
 function findReversibleBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isReversibleBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isReversibleBody);
   const exact = Matter.Query.point(candidates, pos).filter(isReversibleBody).pop();
   if (exact) return exact;
 
@@ -7256,7 +7263,7 @@ function isBrakeableBody(body) {
 }
 
 function findBrakeableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isBrakeableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isBrakeableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isBrakeableBody).pop();
   if (exact) return exact;
 
@@ -7341,7 +7348,7 @@ function isThrustableBody(body) {
 }
 
 function findThrustableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isThrustableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isThrustableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isThrustableBody).pop();
   if (exact) return exact;
 
@@ -7438,7 +7445,7 @@ function isPhaseableBody(body) {
 }
 
 function findPhaseableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isPhaseableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isPhaseableBody);
   const exactMatches = Matter.Query.point(candidates, pos).filter(isPhaseableBody);
   const phasedExact = exactMatches.find(body => phaseBodies.has(body));
   if (phasedExact) return phasedExact;
@@ -7528,7 +7535,7 @@ function isGyroableBody(body) {
 }
 
 function findGyroableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isGyroableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isGyroableBody);
   const exactMatches = Matter.Query.point(candidates, pos).filter(isGyroableBody);
   const activeExact = exactMatches.find(body => gyroBodies.has(body));
   if (activeExact) return activeExact;
@@ -7635,7 +7642,7 @@ function isChargeableBody(body) {
 }
 
 function findChargeableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isChargeableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isChargeableBody);
   const exactMatches = Matter.Query.point(candidates, pos).filter(isChargeableBody);
   const chargedExact = exactMatches.find(body => body.electricCharge);
   if (chargedExact) return chargedExact;
@@ -7686,8 +7693,13 @@ function cycleChargeAt(pos) {
   }
 
   const nextCharge = getNextChargeState(target.electricCharge || 0);
-  if (nextCharge) target.electricCharge = nextCharge;
-  else delete target.electricCharge;
+  if (nextCharge) {
+    target.electricCharge = nextCharge;
+    chargedBodies.add(target);
+  } else {
+    delete target.electricCharge;
+    chargedBodies.delete(target);
+  }
   Matter.Sleeping.set(target, false);
   addChargeBurst(target, nextCharge);
   showChargeFeedback(nextCharge);
@@ -7698,12 +7710,16 @@ function cycleChargeAt(pos) {
   return nextCharge;
 }
 
-const charged = [];
+const chargeScratch = [];
+function collectChargedBodies() {
+  chargeScratch.length = 0;
+  for (const body of chargedBodies) chargeScratch.push(body);
+  return chargeScratch;
+}
+
 function applyChargeForces() {
-  charged.length = 0;
-  for (const body of Composite.allBodies(world)) {
-    if (body.electricCharge === 1 || body.electricCharge === -1) charged.push(body);
-  }
+  if (chargedBodies.size < 2) return;
+  const charged = collectChargedBodies();
   for (let i = 0; i < charged.length; i++) {
     for (let j = i + 1; j < charged.length; j++) {
       const bodyA = charged[i];
@@ -7738,7 +7754,7 @@ function isTwistableBody(body) {
 }
 
 function findTwistableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isTwistableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isTwistableBody);
   const exactMatches = Matter.Query.point(candidates, pos).filter(isTwistableBody);
   if (exactMatches.length) return exactMatches[exactMatches.length - 1];
 
@@ -7816,7 +7832,7 @@ function isLiftableBody(body) {
 }
 
 function findLiftableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isLiftableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isLiftableBody);
   const exactMatches = Matter.Query.point(candidates, pos).filter(isLiftableBody);
   const liftedExact = exactMatches.find(body => liftedBodies.has(body));
   if (liftedExact) return liftedExact;
@@ -7874,6 +7890,7 @@ function toggleLiftAt(pos) {
     liftedBodies.add(target);
     target.isLifted = true;
     target.isFloating = false;
+    floatingBodies.delete(target);
     orbitingBodies.delete(target);
     delete target.isOrbiting;
     Matter.Sleeping.set(target, false);
@@ -7944,7 +7961,7 @@ function isOrbitableBody(body) {
 }
 
 function findOrbitableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isOrbitableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isOrbitableBody);
   const exactMatches = Matter.Query.point(candidates, pos).filter(isOrbitableBody);
   const orbitingExact = exactMatches.find(body => orbitingBodies.has(body));
   if (orbitingExact) return orbitingExact;
@@ -8033,6 +8050,7 @@ function orbitBodyAt(pos) {
   orbitingBodies.set(body, { center, radius, direction });
   body.isOrbiting = true;
   body.isFloating = false;
+  floatingBodies.delete(body);
   liftedBodies.delete(body);
   delete body.isLifted;
   Body.setVelocity(body, { x:tangent.x * targetSpeed, y:tangent.y * targetSpeed });
@@ -8092,7 +8110,7 @@ function isPunchableBody(body) {
 }
 
 function findPunchableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isPunchableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isPunchableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isPunchableBody).pop();
   if (exact) return exact;
 
@@ -8357,7 +8375,7 @@ function isCurvableBody(body) {
 }
 
 function findCurvableBodyAt(pos) {
-  const curvableBodies = Composite.allBodies(world).filter(isCurvableBody);
+  const curvableBodies = Matter.Query.nearby(world, pos, 46).filter(isCurvableBody);
   let target = Matter.Query.point(curvableBodies, pos).filter(isCurvableBody).pop();
   if (!target) {
     let nearestDist = 46;
@@ -8429,7 +8447,7 @@ function isRotatableBody(b) {
 }
 
 function findRotatableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isRotatableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isRotatableBody);
   let target = Matter.Query.point(candidates, pos).filter(isRotatableBody).pop();
 
   // A fingertip-sized fallback keeps thin blocks and dominoes easy to turn.
@@ -8527,7 +8545,7 @@ function getFusionKinematics(bodyA, bodyB, canvasWidth, canvasHeight) {
 }
 
 function findFusionableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isFusionableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isFusionableBody);
   let target = Matter.Query.point(candidates, pos).filter(isFusionableBody).pop();
 
   // A fingertip-sized fallback keeps narrow fusion subjects practical on phones.
@@ -8701,7 +8719,7 @@ function addMotorBurst(body, direction) {
 }
 
 function toggleMotorAt(pos) {
-  const motorableBodies = Composite.allBodies(world).filter(isMotorableBody);
+  const motorableBodies = Matter.Query.nearby(world, pos, 46).filter(isMotorableBody);
   let target = Matter.Query.point(motorableBodies, pos).filter(isMotorableBody).pop();
 
   // Fingertip-sized fallback keeps small parts practical on phones.
@@ -8850,7 +8868,7 @@ function addSwapBurst(position, color, direction) {
 }
 
 function findSwappableBodyAt(pos) {
-  const swappableBodies = Composite.allBodies(world).filter(isSwappableBody);
+  const swappableBodies = Matter.Query.nearby(world, pos, 46).filter(isSwappableBody);
   let target = Matter.Query.point(swappableBodies, pos).filter(isSwappableBody).pop();
 
   if (!target) {
@@ -9026,7 +9044,7 @@ function isMirrorableBody(body) {
 }
 
 function findMirrorableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isMirrorableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isMirrorableBody);
   let target = Matter.Query.point(candidates, pos).filter(isMirrorableBody).pop();
   if (!target) {
     let nearestDist = 46;
@@ -10237,7 +10255,7 @@ function isParachutableBody(body) {
 }
 
 function findParachutableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isParachutableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isParachutableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isParachutableBody).pop();
   if (exact) return exact;
 
@@ -11062,7 +11080,7 @@ function isZiplineableBody(body) {
 }
 
 function findZiplineableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isZiplineableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isZiplineableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isZiplineableBody).pop();
   if (exact) return exact;
 
@@ -11160,6 +11178,7 @@ function ziplineBodyAt(pos) {
   delete body.isOrbiting;
   delete body.isLifted;
   body.isFloating = false;
+  floatingBodies.delete(body);
   body.isZiplining = true;
   Body.setVelocity(body, {
     x:entry.tangent.x * entry.speed,
@@ -11229,7 +11248,7 @@ function isSiphonableBody(body) {
 }
 
 function findSiphonableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isSiphonableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isSiphonableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isSiphonableBody).pop();
   if (exact) return exact;
 
@@ -11356,7 +11375,7 @@ function isGearboxableBody(body) {
 }
 
 function findGearboxableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isGearboxableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isGearboxableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isGearboxableBody).pop();
   if (exact) return exact;
 
@@ -11565,7 +11584,7 @@ function isRailableBody(body) {
 }
 
 function findRailableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isRailableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isRailableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isRailableBody).pop();
   if (exact) return exact;
 
@@ -11732,7 +11751,7 @@ function isWinchableBody(body) {
 }
 
 function findWinchableBodyAt(pos) {
-  const candidates = Composite.allBodies(world).filter(isWinchableBody);
+  const candidates = Matter.Query.nearby(world, pos, 46).filter(isWinchableBody);
   const exact = Matter.Query.point(candidates, pos).filter(isWinchableBody).pop();
   if (exact) return exact;
 
@@ -14074,7 +14093,7 @@ function addRelayBurst(position, color, velocity) {
 }
 
 function findRelayableBodyAt(pos) {
-  const relayableBodies = Composite.allBodies(world).filter(isRelayableBody);
+  const relayableBodies = Matter.Query.nearby(world, pos, 46).filter(isRelayableBody);
   let target = Matter.Query.point(relayableBodies, pos).filter(isRelayableBody).pop();
 
   if (!target) {
@@ -15107,140 +15126,183 @@ canvas.addEventListener('touchend', onUp, {passive:false});
 
 // ── COLLISION EVENTS ──
 const impactConfettiColors = ['#ff3399','#ffdd00','#00ff41','#0abdc6','#ff6600','#cc00ff','#ffffff','#ff3333'];
+const impactDustColors = ['#443322','#665544','#887766','#aa9988'];
+const specialContacts = new Set();
+const floatingBodies = new Set();
+const balloons = new Set();
+const fans = new Set();
+const chargedBodies = new Set();
+Events.on(world, 'afterAdd', ({ object: body }) => {
+  if (body.type !== 'body') return;
+  if (body.isSaw || body.isRecycler || body.isWebTrap || body.isTarget ||
+      body.isBumper || body.isTrampoline || body.isDuck || body.isBalloon) specialContacts.add(body);
+  if (body.isBalloon) balloons.add(body);
+  if (body.isFan) fans.add(body);
+  if (body.isFloating) floatingBodies.add(body);
+  if (body.electricCharge === 1 || body.electricCharge === -1) chargedBodies.add(body);
+});
+Events.on(world, 'afterRemove', ({ object: body }) => {
+  specialContacts.delete(body);
+  balloons.delete(body);
+  fans.delete(body);
+  floatingBodies.delete(body);
+  chargedBodies.delete(body);
+});
+
+function queueBlockShatter(body) {
+  if (body.isStatic || body.render?.type !== 'block' || body.isFragment || shatterDebounce.has(body.id)) return;
+  shatterDebounce.add(body.id);
+  schedulePhysicsAction('shatter', { body });
+}
+
+function handleSpecialContact(pair) {
+  // Saw blades split loose standalone parts on contact without consuming the reusable machine.
+  const sawBody = pair.bodyA.isSaw ? pair.bodyA : (pair.bodyB.isSaw ? pair.bodyB : null);
+  const rawSawCandidate = sawBody === pair.bodyA ? pair.bodyB : pair.bodyA;
+  const sawCandidate = rawSawCandidate?.parent || rawSawCandidate;
+  if (sawBody && isSawCuttableBody(sawCandidate) && !sawCutDebounce.has(sawCandidate.id)) {
+    sawCutDebounce.add(sawCandidate.id);
+    schedulePhysicsAction('saw', { saw:sawBody, body:sawCandidate });
+  }
+
+  // Recycler sensors consume one loose standalone part and bank it as scrap.
+  const recyclerBody = pair.bodyA.isRecycler ? pair.bodyA : (pair.bodyB.isRecycler ? pair.bodyB : null);
+  const recyclerCandidate = recyclerBody === pair.bodyA ? pair.bodyB : pair.bodyA;
+  if (recyclerBody && recyclerCandidate) {
+    const inputBody = recyclerCandidate.parent || recyclerCandidate;
+    recycleBodyWithRecycler(recyclerBody, inputBody);
+  }
+
+  // Web traps catch up to three dynamic parts on contact until tapped to release.
+  const webBody = pair.bodyA.isWebTrap ? pair.bodyA : (pair.bodyB.isWebTrap ? pair.bodyB : null);
+  const capturedBody = webBody === pair.bodyA ? pair.bodyB : pair.bodyA;
+  if (webBody && capturedBody && !capturedBody.isStatic) {
+    const contact = pair.collision.supports?.[0] || {
+      x:(webBody.position.x + capturedBody.position.x) / 2,
+      y:(webBody.position.y + capturedBody.position.y) / 2
+    };
+    attachBodyToWeb(webBody, capturedBody, contact);
+  }
+
+  // Target hit detection
+  const targetBody = pair.bodyA.isTarget ? pair.bodyA : (pair.bodyB.isTarget ? pair.bodyB : null);
+  const hitterBody = targetBody === pair.bodyA ? pair.bodyB : pair.bodyA;
+  if (targetBody && hitterBody && !hitterBody.isStatic && !targetBody.targetHit) {
+    targetBody.targetHit = true;
+    targetScore += 10;
+    // Explosion particles
+    for (let i = 0; i < 20; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 2 + Math.random() * 5;
+      particles.emit(
+        targetBody.position.x, targetBody.position.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+        0.4 + Math.random()*0.4, ['#ff3333','#ffffff','#ffdd00','#ff6600'][Math.floor(Math.random()*4)], 2 + Math.random()*4
+      );
+    }
+    // Remove target
+    Composite.remove(world, targetBody);
+    // Ding sound
+    playSound(1200, 0.15, 'sine', 0.15);
+    playSound(1800, 0.1, 'sine', 0.08);
+    shakeIntensity = Math.max(shakeIntensity, 6);
+  }
+
+  // Bumper hit detection
+  const bumperBody = pair.bodyA.isBumper ? pair.bodyA : (pair.bodyB.isBumper ? pair.bodyB : null);
+  const otherBody = bumperBody === pair.bodyA ? pair.bodyB : pair.bodyA;
+  if (bumperBody && otherBody && !otherBody.isStatic) {
+    bumperBody.hitFlash = 1;
+    const dx = otherBody.position.x - bumperBody.position.x;
+    const dy = otherBody.position.y - bumperBody.position.y;
+    const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+    Body.setVelocity(otherBody, {
+      x: (dx/dist) * 18,
+      y: (dy/dist) * 18
+    });
+    playSound(800 + Math.random()*400, 0.12, 'sine', 0.12);
+    for (let i = 0; i < 12; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 2 + Math.random() * 5;
+      particles.emit(
+        bumperBody.position.x, bumperBody.position.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+        0.3 + Math.random()*0.3, ['#ff3399','#ffdd00','#ffffff'][Math.floor(Math.random()*3)], 2 + Math.random()*3
+      );
+    }
+    shakeIntensity = Math.max(shakeIntensity, 5);
+  }
+
+  // Trampoline super-bounce
+  const trampBody = pair.bodyA.isTrampoline ? pair.bodyA : (pair.bodyB.isTrampoline ? pair.bodyB : null);
+  const bouncedBody = trampBody === pair.bodyA ? pair.bodyB : pair.bodyA;
+  if (trampBody && bouncedBody && !bouncedBody.isStatic) {
+    // Launch upward with extra oomph
+    const speed = Math.sqrt(bouncedBody.velocity.x*bouncedBody.velocity.x + bouncedBody.velocity.y*bouncedBody.velocity.y);
+    Body.setVelocity(bouncedBody, { x: bouncedBody.velocity.x * 1.2, y: -Math.max(Math.abs(bouncedBody.velocity.y), 8) * 1.5 });
+    playSound(300, 0.15, 'sine', 0.12);
+    playSound(600, 0.1, 'sine', 0.08);
+    // Spring particles
+    for (let i = 0; i < 10; i++) {
+      particles.emit(
+        bouncedBody.position.x + (Math.random()-0.5)*40, trampBody.position.y - 5, (Math.random()-0.5)*3, -(2 + Math.random()*4),
+        0.4 + Math.random()*0.3, ['#00ff99','#66ffcc','#ffffff'][Math.floor(Math.random()*3)], 2 + Math.random()*2
+      );
+    }
+    shakeIntensity = Math.max(shakeIntensity, 4);
+  }
+
+  // Duck squeak on any collision
+  if ((pair.bodyA.isDuck || pair.bodyB.isDuck)) {
+    const duckBody = pair.bodyA.isDuck ? pair.bodyA : pair.bodyB;
+    const dv = duckBody.velocity;
+    const dSpeed = Math.sqrt(dv.x*dv.x + dv.y*dv.y);
+    if (dSpeed > 1.5) {
+      playSqueak();
+      // Yellow particles
+      for (let i = 0; i < 6; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        particles.emit(
+          duckBody.position.x, duckBody.position.y, Math.cos(angle)*2, Math.sin(angle)*2 - 1,
+          0.4, '#ffdd00', 2 + Math.random()*2
+        );
+      }
+    }
+  }
+
+  // Balloon pop on hard impact
+  const balloonBody = pair.bodyA.isBalloon ? pair.bodyA : (pair.bodyB.isBalloon ? pair.bodyB : null);
+  const balloonHitter = balloonBody === pair.bodyA ? pair.bodyB : pair.bodyA;
+  if (balloonBody && balloonHitter && !balloonHitter.isStatic) {
+    const balloonRelVel = pair.impactSpeed ?? getRelativeVelocity(balloonBody, balloonHitter);
+    if (balloonRelVel > BALLOON_POP_REL_VELOCITY) {
+      popBalloon(balloonBody, balloonRelVel);
+      return;
+    }
+  }
+  return true;
+}
+
 Events.on(engine, 'collisionStart', (e) => {
+  const crowded = world.bodies.length >= Matter.CROWD_SIZE;
+  const hasSpecialContacts = specialContacts.size > 0;
+  let sparkBudget = crowded ? 128 : Infinity;
+  let dustBudget = crowded ? 32 : Infinity;
+  let comboBudget = crowded ? 4 : Infinity;
+  let hadImpact = false;
   let materialVoices = 0;
   let impactBursts = 0;
-  e.pairs.forEach(pair => {
-    // Saw blades split loose standalone parts on contact without consuming the reusable machine.
-    const sawBody = pair.bodyA.isSaw ? pair.bodyA : (pair.bodyB.isSaw ? pair.bodyB : null);
-    const rawSawCandidate = sawBody === pair.bodyA ? pair.bodyB : pair.bodyA;
-    const sawCandidate = rawSawCandidate?.parent || rawSawCandidate;
-    if (sawBody && isSawCuttableBody(sawCandidate) && !sawCutDebounce.has(sawCandidate.id)) {
-      sawCutDebounce.add(sawCandidate.id);
-      schedulePhysicsAction('saw', { saw:sawBody, body:sawCandidate });
-    }
-
-    // Recycler sensors consume one loose standalone part and bank it as scrap.
-    const recyclerBody = pair.bodyA.isRecycler ? pair.bodyA : (pair.bodyB.isRecycler ? pair.bodyB : null);
-    const recyclerCandidate = recyclerBody === pair.bodyA ? pair.bodyB : pair.bodyA;
-    if (recyclerBody && recyclerCandidate) {
-      const inputBody = recyclerCandidate.parent || recyclerCandidate;
-      recycleBodyWithRecycler(recyclerBody, inputBody);
-    }
-
-    // Web traps catch up to three dynamic parts on contact until tapped to release.
-    const webBody = pair.bodyA.isWebTrap ? pair.bodyA : (pair.bodyB.isWebTrap ? pair.bodyB : null);
-    const capturedBody = webBody === pair.bodyA ? pair.bodyB : pair.bodyA;
-    if (webBody && capturedBody && !capturedBody.isStatic) {
-      const contact = pair.collision.supports?.[0] || {
-        x:(webBody.position.x + capturedBody.position.x) / 2,
-        y:(webBody.position.y + capturedBody.position.y) / 2
-      };
-      attachBodyToWeb(webBody, capturedBody, contact);
-    }
-
-    // Target hit detection
-    const targetBody = pair.bodyA.isTarget ? pair.bodyA : (pair.bodyB.isTarget ? pair.bodyB : null);
-    const hitterBody = targetBody === pair.bodyA ? pair.bodyB : pair.bodyA;
-    if (targetBody && hitterBody && !hitterBody.isStatic && !targetBody.targetHit) {
-      targetBody.targetHit = true;
-      targetScore += 10;
-      // Explosion particles
-      for (let i = 0; i < 20; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 2 + Math.random() * 5;
-        particles.emit(
-          targetBody.position.x, targetBody.position.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
-          0.4 + Math.random()*0.4, ['#ff3333','#ffffff','#ffdd00','#ff6600'][Math.floor(Math.random()*4)], 2 + Math.random()*4
-        );
-      }
-      // Remove target
-      Composite.remove(world, targetBody);
-      // Ding sound
-      playSound(1200, 0.15, 'sine', 0.15);
-      playSound(1800, 0.1, 'sine', 0.08);
-      shakeIntensity = Math.max(shakeIntensity, 6);
-    }
-
-    // Bumper hit detection
-    const bumperBody = pair.bodyA.isBumper ? pair.bodyA : (pair.bodyB.isBumper ? pair.bodyB : null);
-    const otherBody = bumperBody === pair.bodyA ? pair.bodyB : pair.bodyA;
-    if (bumperBody && otherBody && !otherBody.isStatic) {
-      bumperBody.hitFlash = 1;
-      const dx = otherBody.position.x - bumperBody.position.x;
-      const dy = otherBody.position.y - bumperBody.position.y;
-      const dist = Math.sqrt(dx*dx + dy*dy) || 1;
-      Body.setVelocity(otherBody, {
-        x: (dx/dist) * 18,
-        y: (dy/dist) * 18
-      });
-      playSound(800 + Math.random()*400, 0.12, 'sine', 0.12);
-      for (let i = 0; i < 12; i++) {
-        const angle = Math.random() * Math.PI * 2;
-        const speed = 2 + Math.random() * 5;
-        particles.emit(
-          bumperBody.position.x, bumperBody.position.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
-          0.3 + Math.random()*0.3, ['#ff3399','#ffdd00','#ffffff'][Math.floor(Math.random()*3)], 2 + Math.random()*3
-        );
-      }
-      shakeIntensity = Math.max(shakeIntensity, 5);
-    }
-
-    // Trampoline super-bounce
-    const trampBody = pair.bodyA.isTrampoline ? pair.bodyA : (pair.bodyB.isTrampoline ? pair.bodyB : null);
-    const bouncedBody = trampBody === pair.bodyA ? pair.bodyB : pair.bodyA;
-    if (trampBody && bouncedBody && !bouncedBody.isStatic) {
-      // Launch upward with extra oomph
-      const speed = Math.sqrt(bouncedBody.velocity.x*bouncedBody.velocity.x + bouncedBody.velocity.y*bouncedBody.velocity.y);
-      Body.setVelocity(bouncedBody, { x: bouncedBody.velocity.x * 1.2, y: -Math.max(Math.abs(bouncedBody.velocity.y), 8) * 1.5 });
-      playSound(300, 0.15, 'sine', 0.12);
-      playSound(600, 0.1, 'sine', 0.08);
-      // Spring particles
-      for (let i = 0; i < 10; i++) {
-        particles.emit(
-          bouncedBody.position.x + (Math.random()-0.5)*40, trampBody.position.y - 5, (Math.random()-0.5)*3, -(2 + Math.random()*4),
-          0.4 + Math.random()*0.3, ['#00ff99','#66ffcc','#ffffff'][Math.floor(Math.random()*3)], 2 + Math.random()*2
-        );
-      }
-      shakeIntensity = Math.max(shakeIntensity, 4);
-    }
-
-    // Duck squeak on any collision
-    if ((pair.bodyA.isDuck || pair.bodyB.isDuck)) {
-      const duckBody = pair.bodyA.isDuck ? pair.bodyA : pair.bodyB;
-      const dv = duckBody.velocity;
-      const dSpeed = Math.sqrt(dv.x*dv.x + dv.y*dv.y);
-      if (dSpeed > 1.5) {
-        playSqueak();
-        // Yellow particles
-        for (let i = 0; i < 6; i++) {
-          const angle = Math.random() * Math.PI * 2;
-          particles.emit(
-            duckBody.position.x, duckBody.position.y, Math.cos(angle)*2, Math.sin(angle)*2 - 1,
-            0.4, '#ffdd00', 2 + Math.random()*2
-          );
-        }
-      }
-    }
-
-    // Balloon pop on hard impact
-    const balloonBody = pair.bodyA.isBalloon ? pair.bodyA : (pair.bodyB.isBalloon ? pair.bodyB : null);
-    const balloonHitter = balloonBody === pair.bodyA ? pair.bodyB : pair.bodyA;
-    if (balloonBody && balloonHitter && !balloonHitter.isStatic) {
-      const balloonRelVel = pair.impactSpeed ?? getRelativeVelocity(balloonBody, balloonHitter);
-      if (balloonRelVel > BALLOON_POP_REL_VELOCITY) {
-        popBalloon(balloonBody, balloonRelVel);
-        return;
-      }
-    }
+  for (let i = 0; i < e.pairs.length; i++) {
+    const pair = e.pairs[i];
+    if (hasSpecialContacts && (specialContacts.has(pair.bodyA) || specialContacts.has(pair.bodyB)) &&
+        !handleSpecialContact(pair)) continue;
 
     // Pixel dust cloud on hard wall/floor impact
     const wallBody = pair.bodyA.label === 'wall' ? pair.bodyA : (pair.bodyB.label === 'wall' ? pair.bodyB : null);
     const impactBody = wallBody === pair.bodyA ? pair.bodyB : pair.bodyA;
-    if (wallBody && impactBody && !impactBody.isStatic) {
+    if (dustBudget > 0 && wallBody && impactBody && !impactBody.isStatic) {
       const impactSpeed = pair.impactSpeed ?? impactBody.speed;
       if (impactSpeed > 6) {
-        const dustCount = Math.min(Math.floor(impactSpeed * 1.5), 20);
+        const dustCount = Math.min(Math.floor(impactSpeed * 1.5), 20, dustBudget);
+        dustBudget -= dustCount;
         const contact = pair.collision.supports && pair.collision.supports[0] ? pair.collision.supports[0] : impactBody.position;
         const dustX = contact.x || impactBody.position.x;
         const dustY = contact.y || impactBody.position.y;
@@ -15249,7 +15311,7 @@ Events.on(engine, 'collisionStart', (e) => {
           const speed = 1 + Math.random() * 3;
           particles.emit(
             dustX + (Math.random()-0.5)*20, dustY, Math.cos(angle - Math.PI/2) * speed * (Math.random() > 0.5 ? 1 : -1), -Math.abs(Math.sin(angle)) * speed,
-            0.4 + Math.random()*0.6, ['#443322','#665544','#887766','#aa9988'][Math.floor(Math.random()*4)], 2 + Math.random()*4, ChaosParticles.DUST
+            0.4 + Math.random()*0.6, impactDustColors[Math.floor(Math.random()*4)], 2 + Math.random()*4, ChaosParticles.DUST
           );
         }
       }
@@ -15262,8 +15324,9 @@ Events.on(engine, 'collisionStart', (e) => {
         ? pair.collision.supports[0] : pair.bodyA.position;
       const px = contact.x || pair.bodyA.position.x;
       const py = contact.y || pair.bodyA.position.y;
-      recordCollisionHeat(px, py, relVel);
-      const count = Math.min(Math.floor(relVel), 8);
+      const count = Math.min(Math.floor(relVel), 8, sparkBudget);
+      sparkBudget -= count;
+      if (count) recordCollisionHeat(px, py, relVel);
       for (let i = 0; i < count; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 1 + Math.random() * 3;
@@ -15274,16 +15337,12 @@ Events.on(engine, 'collisionStart', (e) => {
       }
       // Block shattering on hard impact
       if (relVel > 9 && !pair.bodyA.isPressPart && !pair.bodyB.isPressPart) {
-        [pair.bodyA, pair.bodyB].forEach(b => {
-          if (!b.isStatic && b.render?.type === 'block' && !b.isFragment && !shatterDebounce.has(b.id)) {
-            shatterDebounce.add(b.id);
-            schedulePhysicsAction('shatter', { body:b });
-          }
-        });
+        queueBlockShatter(pair.bodyA);
+        queueBlockShatter(pair.bodyB);
       }
 
       // Material-based impact sounds
-      if (relVel > 3 && materialVoices < 16) {
+      if (relVel > 3 && materialVoices < (crowded ? 6 : 16)) {
         materialVoices++;
         const matA = pair.bodyA.material || 'default';
         const matB = pair.bodyB.material || 'default';
@@ -15291,6 +15350,7 @@ Events.on(engine, 'collisionStart', (e) => {
       }
 
       // Destruction meter — track energy from all impacts
+      hadImpact = true;
       destructionMeter += relVel * relVel * 0.1;
       if (relVel > 5) destructionFlash = Math.min(relVel * 0.1, 1);
       const destructionLevel = getDestructionLevel();
@@ -15298,13 +15358,12 @@ Events.on(engine, 'collisionStart', (e) => {
         lastDestructionLevel = destructionLevel;
         celebrateDestructionLevel(destructionLevel);
       }
-      
-      // Update ambient hum based on new chaos level
-      updateAmbientHum();
-      registerImpactCombo(relVel, px, py);
+
+      registerImpactCombo(relVel, px, py, comboBudget > 0);
+      if (relVel > COMBO_MIN_REL_VELOCITY) comboBudget--;
 
       // 🎉 CONFETTI BURST on hard impacts!
-      if (relVel > 8 && impactBursts < 32) {
+      if (relVel > 8 && impactBursts < (crowded ? 4 : 32)) {
         impactBursts++;
         hapticThrottled(impactHaptic);
         const confettiCount = Math.min(Math.floor(relVel * 2), 30);
@@ -15325,7 +15384,8 @@ Events.on(engine, 'collisionStart', (e) => {
         chromaticAberration = Math.max(chromaticAberration, Math.min(relVel * 0.6, 8));
       }
     }
-  });
+  }
+  if (hadImpact) updateAmbientHum();
 });
 
 // ── RENDERING ──
@@ -17898,7 +17958,8 @@ function drawGyroMarkers(timestamp) {
 }
 
 function drawChargeMarkers(timestamp) {
-  const charged = Composite.allBodies(world).filter(body => body.electricCharge === 1 || body.electricCharge === -1);
+  if (!chargedBodies.size) return;
+  const charged = collectChargedBodies();
 
   ctx.save();
   ctx.globalCompositeOperation = 'screen';
@@ -19898,6 +19959,10 @@ function tickSandbox(timestamp) {
     pruneElevators();
     pruneRatchets();
     pruneHatches();
+    wreckingBalls = wreckingBalls.filter(wb => Composite.get(world, wb.ball.id, 'body'));
+    bumpers = bumpers.filter(bmp => Composite.get(world, bmp.id, 'body'));
+    conveyors = conveyors.filter(c => Composite.get(world, c.id, 'body'));
+    magnets = magnets.filter(m => Composite.get(world, m.body.id, 'body'));
     prunedWorldVersion = world.version;
   }
 
@@ -19969,18 +20034,13 @@ function tickSandbox(timestamp) {
     }
   }
 
-  // Balloon buoyancy — float upward
-  const allBalloons = Composite.allBodies(world);
-  allBalloons.forEach(b => {
-    if (b.isBalloon && !b.isStatic) {
-      // Upward force (anti-gravity + extra lift)
-      const lift = -0.0008 - engine.gravity.y * b.mass * 0.0012;
-      Body.applyForce(b, b.position, { x: 0, y: lift });
-      // Gentle sideways drift
-      const drift = Math.sin(timestamp / 800 + b.position.x * 0.01) * 0.00005;
-      Body.applyForce(b, b.position, { x: drift, y: 0 });
-    }
-  });
+  // Only attached balloons need buoyancy and drift.
+  for (const b of balloons) {
+    if (b.isStatic) continue;
+    const lift = -0.0008 - engine.gravity.y * b.mass * 0.0012;
+    const drift = Math.sin(timestamp / 800 + b.position.x * 0.01) * 0.00005;
+    Body.applyForceXY(b, b.position, drift, lift);
+  }
 
   // Anti-gravity pulse
   if (antiGravActive && antiGravTimer > 0) {
@@ -20122,11 +20182,7 @@ function tickSandbox(timestamp) {
     });
   }
 
-  // Clean up wrecking balls
-  wreckingBalls = wreckingBalls.filter(wb => Composite.get(world, wb.ball.id, 'body'));
-
   // Bumper flash decay
-  bumpers = bumpers.filter(bmp => Composite.get(world, bmp.id, 'body'));
   bumpers.forEach(bmp => {
     if (bmp.hitFlash > 0) bmp.hitFlash -= dt * 5;
     if (bmp.hitFlash < 0) bmp.hitFlash = 0;
@@ -20271,81 +20327,58 @@ function tickSandbox(timestamp) {
   }
 
   // Conveyor belt physics
-  conveyors = conveyors.filter(c => Composite.get(world, c.id, 'body'));
-  if (conveyors.length > 0) {
-    const allConvBodies = Composite.allBodies(world);
-    allConvBodies.forEach(b => {
-      if (b.isStatic) return;
-      conveyors.forEach(conv => {
-        // Check if body is resting on conveyor (overlapping bounds + close Y)
-        const bBottom = b.bounds.max.y;
-        const cTop = conv.bounds.min.y;
-        const cBottom = conv.bounds.max.y;
-        const bCenterX = b.position.x;
-        if (bBottom >= cTop - 4 && bBottom <= cBottom + 8 &&
-            bCenterX >= conv.bounds.min.x - 10 && bCenterX <= conv.bounds.max.x + 10) {
-          Body.applyForce(b, b.position, { x: conv.conveyorDir * 0.0008, y: 0 });
-        }
-      });
-    });
+  for (const conv of conveyors) {
+    const { min, max } = conv.bounds;
+    const candidates = Matter.Query.region(world, min.x - 10, min.y - 4, max.x + 10, max.y + 8);
+    for (const b of candidates) {
+      if (b.isStatic) continue;
+      const bottom = b.bounds.max.y, center = b.position.x;
+      if (bottom >= min.y - 4 && bottom <= max.y + 8 && center >= min.x - 10 && center <= max.x + 10) {
+        Body.applyForceXY(b, b.position, conv.conveyorDir * 0.0008, 0);
+      }
+    }
   }
 
   // Fan blower physics
-  {
-    const allFanBodies = Composite.allBodies(world);
-    const fans = allFanBodies.filter(b => b.isFan);
-    if (fans.length > 0) {
-      allFanBodies.forEach(b => {
-        if (b.isStatic) return;
-        fans.forEach(fan => {
-          const dx = b.position.x - fan.position.x;
-          const dy = b.position.y - fan.position.y;
-          const dist = Math.sqrt(dx*dx + dy*dy);
-          // Fan blows upward from its position
-          if (dist < fan.fanRange && dist > 5) {
-            // Check if object is above the fan and within horizontal cone
-            if (dy < 0 && Math.abs(dx) < fan.fanRange * 0.6) {
-              const strength = fan.fanStrength * (1 - dist/fan.fanRange);
-              Body.applyForce(b, b.position, {
-                x: dx * 0.00002, // slight horizontal spread
-                y: -strength
-              });
-            }
-          }
-        });
-      });
-      // Wind particles from fans
+  if (fans.size) {
+    for (const fan of fans) {
+      const { x, y } = fan.position;
+      const range = fan.fanRange;
+      const allFanBodies = Matter.Query.region(world, x - range * 0.6, y - range, x + range * 0.6, y);
+      for (let i = 0; i < allFanBodies.length; i++) {
+        const b = allFanBodies[i];
+        if (b.isStatic) continue;
+        const dx = b.position.x - fan.position.x;
+        const dy = b.position.y - fan.position.y;
+        if (dy >= 0 || dy <= -fan.fanRange || Math.abs(dx) >= fan.fanRange * 0.6) continue;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance > 5 && distance < fan.fanRange) {
+          const strength = fan.fanStrength * (1 - distance / fan.fanRange);
+          Body.applyForceXY(b, b.position, dx * 0.00002, -strength);
+        }
+      }
       if (timestamp % 80 < 16) {
-        fans.forEach(fan => {
-          particles.emit(
-            fan.position.x + (Math.random()-0.5)*40, fan.position.y - 20, (Math.random()-0.5)*1.5, -(3 + Math.random()*4),
-            0.4 + Math.random()*0.4, '#66ddff', 1 + Math.random()*2
-          );
-        });
+        particles.emit(
+          fan.position.x + (Math.random()-0.5)*40, fan.position.y - 20, (Math.random()-0.5)*1.5, -(3 + Math.random()*4),
+          0.4 + Math.random()*0.4, '#66ddff', 1 + Math.random()*2
+        );
       }
     }
   }
 
   // Magnet force
-  magnets = magnets.filter(m => Composite.get(world, m.body.id, 'body'));
-  if (magnets.length > 0) {
-    const allMagBodies = Composite.allBodies(world);
-    allMagBodies.forEach(b => {
-      if (b.isStatic) return;
-      magnets.forEach(mag => {
-        const dx = mag.body.position.x - b.position.x;
-        const dy = mag.body.position.y - b.position.y;
-        const dist = Math.sqrt(dx*dx + dy*dy);
-        if (dist < 150 && dist > 10) {
-          const strength = 0.002 / (dist / 50);
-          const dir = mag.attracting ? 1 : -1;
-          Body.applyForce(b, b.position, {
-            x: (dx/dist) * strength * dir,
-            y: (dy/dist) * strength * dir
-          });
-        }
-      });
-    });
+  for (const mag of magnets) {
+    const { x, y } = mag.body.position;
+    const candidates = Matter.Query.region(world, x - 150, y - 150, x + 150, y + 150);
+    for (const b of candidates) {
+      if (b.isStatic) continue;
+      const dx = x - b.position.x, dy = y - b.position.y;
+      const distanceSquared = dx * dx + dy * dy;
+      if (distanceSquared > 100 && distanceSquared < 22500) {
+        const strength = 0.1 * (mag.attracting ? 1 : -1) / distanceSquared;
+        Body.applyForceXY(b, b.position, dx * strength, dy * strength);
+      }
+    }
   }
 
   // Target practice timer
@@ -20539,13 +20572,12 @@ function loop(timestamp) {
   const elapsed = Math.max(0, Math.min(timestamp - lastTime, 50));
   const dt = elapsed / 1000;
   lastTime = timestamp;
-  gameAccumulator += elapsed;
-  let ticks = 0;
-  while (gameAccumulator + 0.000001 >= Matter.STEP_MS && ticks < Matter.MAX_STEPS) {
+  // Keep a fixed tick and drop overdue ticks when drawing falls behind.
+  gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 2 - 1);
+  if (gameAccumulator + 0.000001 >= Matter.STEP_MS) {
     gameAccumulator -= Matter.STEP_MS;
     tickSandbox(timestamp);
     if (!paused) updateMotionTrails(Composite.allBodies(world));
-    ticks++;
   }
 
   const allBodies = Composite.allBodies(world);
@@ -21138,15 +21170,15 @@ function loop(timestamp) {
 
   // Chromatic aberration (RGB split) on big impacts
   if (chromaticAberration > 0.5 && canvas.width > 0 && canvas.height > 0) {
-    const offset = chromaticAberration;
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = 0.12;
-    // Red channel offset
-    ctx.drawImage(canvas, offset, 0);
-    // Blue channel offset
-    ctx.drawImage(canvas, -offset, 0);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
+    if (allBodies.length < Matter.CROWD_SIZE) {
+      const offset = chromaticAberration;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.12;
+      ctx.drawImage(canvas, offset, 0);
+      ctx.drawImage(canvas, -offset, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
     // White screen flash (brief)
     if (chromaticAberration > 4) {
       ctx.fillStyle = `rgba(255,255,255,${(chromaticAberration - 4) * 0.04})`;
@@ -21847,7 +21879,7 @@ function buildKineticCascade() {
   placeOrFlipRampAt({ x: width * 0.16, y: y - 20 });
   const starter = spawnToolAt('ball', width * 0.09, y - 90, 3.4, 0.3);
   if (starter) {
-    starter.render.color = '#00ff41';
+    Body.setRenderColor(starter, '#00ff41');
     starter.restitution = 0.28;
   }
   spawnToolAt('conveyor-right', width * 0.36, y + 70);
