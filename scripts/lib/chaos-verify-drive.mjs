@@ -246,7 +246,7 @@ async function driveSaveLoad(page) {
 
   if (origin === 'branch') await driveCoupledSaveLoad(page, savedRaw);
   result.passed = result.failures.length === 0 && result.steps.every(step => step.ok);
-  result.expected = 'callback lessons, coupled machines, and user-wired tripwires survive save and reload';
+  result.expected = 'callback lessons and a coupled machine survive save and reload';
 }
 
 async function driveCoupledSaveLoad(page, originalSlot) {
@@ -284,52 +284,9 @@ async function driveCoupledSaveLoad(page, originalSlot) {
   const finale = await progress();
   record('saved-machine-reaches-finale', finale.finale && finale.milestones.length === 10, finale);
 
-  // Start a fresh physical setup and author a linked tripwire through the tools.
-  await page.reload({waitUntil:'networkidle0'});
-  const point = async (x,y) => {
-    const box = await page.$eval('#game',canvas => {
-      const rect = canvas.getBoundingClientRect();
-      return {left:rect.left,top:rect.top,width:rect.width,height:rect.height};
-    });
-    await page.mouse.click(box.left + box.width*x,box.top + box.height*y);
-  };
-  await page.click('#btn-pause');
-  await page.click('[data-tool="cannon"]');
-  await point(0.35,0.65);
-  await page.click('[data-tool="tripwire"]');
-  await page.click('[data-tool="tripwire"]');
-  await point(0.21,0.36);
-  await point(0.49,0.36);
-  await point(0.35,0.65);
-  const armed = await page.$eval('#tripwire-feedback',e => e.textContent);
-  await page.click('[data-tool="ball"]');
-  await point(0.35,0.16);
-  await page.select('#save-slot','3');
-  await page.click('#btn-save');
-  await shot(page,'11-cannon-tripwire-armed.png');
-  const wired = await readUi(page);
-  await page.reload({waitUntil:'networkidle0'});
-  await page.select('#save-slot','3');
-  await page.click('#btn-load');
-  await page.waitForSelector('#save-confirm[open]');
-  await page.click('#save-accept');
-  const restored = await readUi(page);
-  const cannonballs = () => page.evaluate(() => window.ChaosEngine.getState().objects
-    .filter(body => body.label === 'cannonball'));
-  const beforeCrossing = await cannonballs();
-  await page.click('#btn-pause');
-  await page.waitForFunction(() => window.ChaosEngine.getState().objects.some(body => body.label === 'cannonball'));
-  const shots = await cannonballs();
-  await shot(page,'12-cannon-tripwire-fired.png');
-  record('user-wired-tripwire-persists-and-fires-on-crossing',
-    armed.includes('ARMED') && restored.host?.paused && beforeCrossing.length === 0 && shots.length === 1 &&
-    wired.storage['chaos-engine-save-3'] === restored.storage['chaos-engine-save-3'] &&
-    restored.storage['chaos-engine-save-1'] === originalSlot,
-  {armed,beforeCrossing,shots,paused:restored.host?.paused,feedback:restored.feedback});
   fs.writeFileSync(path.join(outDir,'machine-save-state.json'),JSON.stringify({
-    before,after,finale,armed,beforeCrossing,shots,slot1Unchanged:restored.storage['chaos-engine-save-1'] === originalSlot,
-    slot2:parseSave(loaded.storage['chaos-engine-save-2']),
-    slot3:parseSave(restored.storage['chaos-engine-save-3'])
+    before,after,finale,slot1Unchanged:loaded.storage['chaos-engine-save-1'] === originalSlot,
+    slot2:parseSave(loaded.storage['chaos-engine-save-2'])
   },null,2));
 }
 
@@ -344,6 +301,25 @@ const RUBE_EXAMPLES = [
 const EXAMPLE_SLOTS = ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck',
   ...RUBE_EXAMPLES.map(({id}) => `example:${id}`)];
 const ALL_SLOTS = [...EXAMPLE_SLOTS, '1', '2', '3'];
+
+function examplePresentation(page) {
+  return page.evaluate(() => {
+    const element = id => document.getElementById(id);
+    return {
+      compact:element('app').classList.contains('compact-example'),
+      toolbarVisible:element('toolbar').getBoundingClientRect().height > 0,
+      chaosVisible:element('chaos-actions').getBoundingClientRect().height > 0,
+      toolsExpanded:element('toggle-toolbar').getAttribute('aria-expanded') === 'true',
+      chaosExpanded:element('toggle-chaos').getAttribute('aria-expanded') === 'true',
+      loadToastHidden:getComputedStyle(element('save-feedback')).clipPath !== 'none',
+      feedback:element('save-feedback').textContent
+    };
+  });
+}
+
+function showsSandboxControls({compact, toolbarVisible, chaosVisible, toolsExpanded, chaosExpanded}) {
+  return !compact && toolbarVisible && chaosVisible && toolsExpanded && chaosExpanded;
+}
 
 async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   const key = prefix + scene.id;
@@ -377,13 +353,15 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   });
 
   const start = await probe();
+  const startPresentation = await examplePresentation(page);
   await shot(page, `${key}-start.png`);
   record(`load-${key}`, title === `Load ${scene.name}?` &&
     start.feedback.includes(`LOADED ${scene.name.toUpperCase()}`) && start.objCount > 5 &&
     start.planet === scene.planet && start.progress?.id === scene.id && start.progress.milestones.length === 0 &&
-    start.canvas.inView && start.canvas.width === (tap ? 620 : 1200) &&
-    (prefix !== '390x664-' || (start.compactControls && start.canvas.displayWidth >= 300)),
-  {title, ...start});
+    start.canvas.inView && start.canvas.width === (tap ? 620 : 1200) && startPresentation.loadToastHidden &&
+    (prefix !== '390x664-' || (start.compactControls && start.canvas.displayWidth >= 300 &&
+      !startPresentation.toolbarVisible && !startPresentation.chaosVisible)),
+  {title, ...start, presentation:startPresentation});
 
   const waitForStages = count => page.waitForFunction((id, count) => {
     const progress = window.ChaosEngine.getExampleProgress();
@@ -405,6 +383,11 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
       milestones.length === scene.stages.length && milestones.every((stage, index) =>
         stage.id === scene.stages[index] && (index === 0 || stage.ms > milestones[index - 1].ms)),
     {...end.progress, wallMs:Date.now() - acceptedAt, planet:end.planet});
+    if (prefix === '390x664-') {
+      const presentation = await examplePresentation(page);
+      record(`finale-controls-${key}`, showsSandboxControls(presentation) &&
+        !presentation.loadToastHidden && end.canvas.inView, {...presentation, canvas:end.canvas});
+    }
   } catch (error) {
     await shot(page, `${key}-stalled.png`);
     record(`finale-${key}`, false, {...await probe(), error:error.message});
@@ -580,11 +563,33 @@ async function driveExampleScenesOnDevice(page, deviceName, KnownDevices) {
   if (compact) {
     await tapEl(page, '#toggle-toolbar');
     await tapEl(page, '#toggle-chaos');
-    const open = await page.evaluate(() => ['toolbar', 'chaos-actions']
-      .every(id => document.getElementById(id).getBoundingClientRect().height > 0));
+    const collapsed = await examplePresentation(page);
+    await tapEl(page, '#toggle-toolbar');
+    await tapEl(page, '#toggle-chaos');
+    const reopened = await examplePresentation(page);
     const controls = await controlLayout(page);
-    record(`${prefix}example-tools-reopen`, open && controls.load.inView && controls.save.inView, controls);
+    record(`${prefix}example-tools-reopen`, !collapsed.toolbarVisible && !collapsed.chaosVisible &&
+      showsSandboxControls(reopened) && controls.load.inView && controls.save.inView, {collapsed,reopened,controls});
     await shot(page, `${prefix}example-tools-reopened.png`);
+
+    await page.select('#save-slot', 'example:cinder-foundry');
+    await page.waitForSelector('#save-confirm[open]');
+    await tapEl(page, '#save-accept');
+    await tapEl(page, '#toggle-toolbar');
+    await tapEl(page, '[data-tool="ball"]');
+    const before = await examplePresentation(page);
+    const objects = () => page.evaluate(() => window.ChaosEngine.getState().objects);
+    const previousIds = new Set((await objects()).map(body => body.id));
+    await shot(page, `${prefix}before-first-edit.png`);
+    const tap = await tapCanvas(page);
+    const after = await examplePresentation(page);
+    const addedBodies = (await objects()).filter(body => !previousIds.has(body.id));
+    const progress = await page.evaluate(() => window.ChaosEngine.getExampleProgress());
+    await shot(page, `${prefix}after-first-edit.png`);
+    record(`${prefix}first-edit-restores-controls`, before.compact && before.loadToastHidden &&
+      !before.chaosVisible && showsSandboxControls(after) && !after.loadToastHidden &&
+      after.feedback === 'LOADED CINDER FOUNDRY' && addedBodies.length === 1 &&
+      progress?.id === 'cinder-foundry' && !progress.finale, {before,tap,after,addedBodies,progress});
   }
 
   await closeDialogIfOpen(page);

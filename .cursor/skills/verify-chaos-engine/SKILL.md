@@ -105,7 +105,7 @@ Lessons are a host API (`window.ChaosEngine`, version `1.1.0-lesson-api`). `load
 
 Do not call `serializeGameState`, `restoreGameState`, or `localStorage.setItem` to make the journey pass. Reading `localStorage` and `ChaosEngine.getState()` after the player actions is observation, not a setter.
 
-The example-scene journeys observe `ChaosEngine.getExampleProgress()` after a real LOAD. The progress API is read-only. Follow real cargo, physical contacts, and linked trigger effects. Capture the confirm, start, midpoint and finale for each machine. The browser journeys fail on page or console errors. Keep three independent desktop drives for determinism proof. The save/load journey also proves a real pause, Slot 2 save, page reload, and resumed Cinder Foundry finale, then authors and reloads a user-wired cannon tripwire in Slot 3.
+The example-scene journeys observe `ChaosEngine.getExampleProgress()` after a real LOAD. The progress API is read-only. Follow real cargo, physical contacts, and linked trigger effects. Capture the confirm, start, midpoint and finale for each machine. The browser journeys fail on page or console errors. Keep three independent desktop drives for determinism proof. The save/load journey also proves a real pause, Slot 2 save, page reload, and resumed Cinder Foundry finale. The short touch journey also checks that the normal sandbox controls return at each finale and after placing a ball mid-run.
 
 ## Evidence
 
@@ -232,7 +232,6 @@ Shared paths and port rules live in `scripts/lib/chaos-verify-common.sh`. The br
 
 - [features/README.md](../../features/README.md) — index, baseline, conventions
 - [save-load](../../features/save-load.md) — default proof, including a mid-machine reload
-- [tripwire-outputs](features/tripwire-outputs.md) — reusable contact outputs and authoring via save/load
 - [example-scenes](../../features/example-scenes.md)
 - [example-scenes-mobile](../../features/example-scenes-mobile.md) — iPhone 13 (`hasTouch`) and Pixel 5, tap not click
 - [ui-layout](../../features/ui-layout.md) — **standard**; run on every change

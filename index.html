@@ -1181,7 +1181,7 @@ canvas#game.world-overlay { position:relative; background:transparent; }
   </div>
 
   <!-- OBJECT TOOLBAR -->
-  <button class="bar-toggle" id="toggle-toolbar">🔧 OBJECTS ▼</button>
+  <button class="bar-toggle" id="toggle-toolbar" aria-expanded="true">🔧 OBJECTS ▼</button>
   <div id="toolbar">
     <button class="tool-btn active" data-tool="ball"><span class="icon">⚽</span>Ball</button>
     <button class="tool-btn" data-tool="block"><span class="icon">📦</span>Block</button>
@@ -1271,7 +1271,7 @@ canvas#game.world-overlay { position:relative; background:transparent; }
     <button class="tool-btn" data-tool="rail" style="color:#67e8ff;" title="Tap a loose part, then a destination to lock it onto a finite sliding rail; tap the rider to release" aria-label="Guide a loose part along a finite sliding rail or release it"><span class="icon">═</span>Rail</button>
     <button class="tool-btn" data-tool="sieve" style="color:#a7f3d0;" title="Tap the canvas to place a size-sorting sieve; tap it to cycle the opening" aria-label="Place a physical size-sorting sieve or cycle its opening"><span class="icon">▔◇▔</span>Sieve</button>
     <button class="tool-btn" data-tool="winch" style="color:#ffd166;" title="Tap a loose part, then an anchor point to suspend it; tap the spool to reel in or out" aria-label="Suspend a loose part from a powered winch and reel it in or out"><span class="icon">◉</span>Winch</button>
-    <button class="tool-btn" data-tool="tripwire" style="color:#ff5fd7;" title="Tap two points to place a tripwire. Reselect Tripwire for contact outputs." aria-label="Place a launch tripwire. Reselect Tripwire to choose a contact output."><span class="icon">⚡</span>Tripwire</button>
+    <button class="tool-btn" data-tool="tripwire" style="color:#ff5fd7;" title="Tap two points to stretch a launch tripwire; tap the beam to reverse its kick" aria-label="Place a launch tripwire or reverse its kick direction"><span class="icon">⚡</span>Tripwire</button>
     <button class="tool-btn" data-tool="ratchet" style="color:#ffd166;" title="Tap a part to cycle clockwise-only rotation, counter-clockwise-only, then off" aria-label="Ratchet a part through clockwise-only, counter-clockwise-only, and free rotation"><span class="icon">⥁</span>Ratchet</button>
     <button class="tool-btn" data-tool="breaklink" style="color:#ffc857;" title="Tap two parts to join them with a weak link that snaps when overstretched; Snip cuts it early" aria-label="Breaklink two parts with a physical link that snaps under tension"><span class="icon">⛓</span>Breaklink</button>
     <button class="tool-btn" data-tool="damper" style="color:#0abdc6;" title="Tap two parts to slow their approach and separation without a spring; Snip disconnects them" aria-label="Connect two parts with a passive shock absorber"><span class="icon">⊣⊢</span>Damper</button>
@@ -1291,7 +1291,7 @@ canvas#game.world-overlay { position:relative; background:transparent; }
   </div>
 
   <!-- CHAOS BAR -->
-  <button class="bar-toggle" id="toggle-chaos">💥 CHAOS ▼</button>
+  <button class="bar-toggle" id="toggle-chaos" aria-expanded="true">💥 CHAOS ▼</button>
   <div id="chaos-bar">
     <div id="save-cluster">
     <select id="save-slot" aria-label="Save slot" title="Built-in example scenes and three game saves stored in this browser">
@@ -1412,30 +1412,58 @@ function registerMachineCollision(body, originalPhaseFilter) {
   if (originalPhaseFilter?.category === 1) originalPhaseFilter.category = machineCollisionCategory;
 }
 let machineViewport = null;
-let exampleMachine = null, exampleMachineArt = null, legacyExampleViewport = null;
-function resize() {
-  const compact = Boolean(exampleMachine) && innerWidth <= 600 && innerHeight <= 740;
+let exampleMachine = null, exampleMachineArt = null;
+
+function isExampleDemo() {
+  return exampleMachine !== null && !exampleMachine.edited && exampleMachine.milestones.length < exampleMachine.ledger.length;
+}
+
+function updateExampleControls() {
+  const compact = isExampleDemo() && innerWidth <= 600 && innerHeight <= 740;
   if (app.classList.contains('compact-example') !== compact) {
     app.classList.toggle('compact-example', compact);
     app.classList.remove('example-tools-open', 'example-chaos-open');
     updateSandboxToggle('toolbar', 'example-tools-open', '🔧 OBJECTS');
     updateSandboxToggle('chaos', 'example-chaos-open', '💥 CHAOS');
   }
+}
+
+function resizeMachineDisplay() {
+  const {width, height} = machineViewport;
+  const fit = Math.min(wrap.clientWidth / width, wrap.clientHeight / height);
+  canvas.style.width = width * fit + 'px';
+  canvas.style.height = height * fit + 'px';
+  worldRenderer?.resize(width, height, width * fit, height * fit, window.devicePixelRatio);
+}
+
+function endExamplePresentation() {
+  document.getElementById('save-feedback').classList.remove('example-loaded');
+  if (app.classList.contains('compact-example')) {
+    updateExampleControls();
+    resizeMachineDisplay();
+  }
+}
+
+function markExampleEdited() {
+  if (!isExampleDemo()) return;
+  exampleMachine.edited = true;
+  endExamplePresentation();
+}
+
+function resize() {
+  updateExampleControls();
   if (machineViewport) {
     const {width, height} = machineViewport;
-    const fit = Math.min(wrap.clientWidth / width, wrap.clientHeight / height);
     canvas.width = width;
     canvas.height = height;
-    canvas.style.width = width * fit + 'px';
-    canvas.style.height = height * fit + 'px';
+    resizeMachineDisplay();
   } else {
     canvas.style.removeProperty('width');
     canvas.style.removeProperty('height');
     canvas.width = wrap.clientWidth;
     canvas.height = wrap.clientHeight;
+    worldRenderer?.resize(canvas.width, canvas.height, canvas.width, canvas.height, window.devicePixelRatio);
   }
-  const fit = machineViewport ? Math.min(wrap.clientWidth / canvas.width, wrap.clientHeight / canvas.height) : 1;
-  worldRenderer?.resize(canvas.width, canvas.height, canvas.width * fit, canvas.height * fit, window.devicePixelRatio);
   rebuildWalls();
   initCollisionHeatmap();
 }
@@ -2305,7 +2333,9 @@ document.querySelectorAll('.planet-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.planet-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
-    gravityTarget = parseFloat(btn.dataset.gravity);
+    const nextGravity = parseFloat(btn.dataset.gravity);
+    if (gravityTarget !== nextGravity) markExampleEdited();
+    gravityTarget = nextGravity;
     document.getElementById('planet-name').textContent = btn.dataset.name.toUpperCase();
     playSound(600, 0.15, 'sine', 0.08);
   });
@@ -2761,9 +2791,7 @@ function resetWinchSelection(silent = false) {
 }
 
 function resetTripwireSelection(silent = false) {
-  tripwireStart = tripwireTarget = null;
-  tripwireMode = 0;
-  updateTripwireButton();
+  tripwireStart = null;
   if (!silent) return;
   clearTimeout(tripwireFeedbackTimer);
   const feedback = document.getElementById('tripwire-feedback');
@@ -2861,13 +2889,6 @@ document.querySelectorAll('.tool-btn').forEach(btn => {
       updateRocketButton();
       playSound(rocketKind === 'classic' ? 620 : rocketKind === 'shuttle' ? 480 : 880, 0.08, 'square', 0.06);
       haptic([6]);
-      return;
-    }
-    if (tool === 'tripwire' && currentTool === 'tripwire' && btn.classList.contains('active')) {
-      tripwireStart = tripwireTarget = null;
-      tripwireMode = (tripwireMode + 1) % TRIPWIRE_MODES.length;
-      updateTripwireButton();
-      showTripwireFeedback('TRIPWIRE • ' + TRIPWIRE_MODES[tripwireMode].label.toUpperCase());
       return;
     }
     if (tool === 'rotate' && currentTool === 'rotate' && btn.classList.contains('active')) {
@@ -3295,6 +3316,7 @@ function spawnObject(x, y, vx=0, vy=0) {
       playSpawn();
       playSound(200, 0.3, 'sine', 0.1);
       pointerDown = false;
+      markExampleEdited();
       return;
     }
     case 'ice': {
@@ -3335,6 +3357,7 @@ function spawnObject(x, y, vx=0, vy=0) {
         Body.setRenderColor(existingMagnet.body, existingMagnet.attracting ? '#ff4466' : '#4466ff');
         playSound(existingMagnet.attracting ? 600 : 400, 0.15, 'sine', 0.1);
         pointerDown = false;
+        markExampleEdited();
         return;
       }
       const mW = 40, mH = 50;
@@ -3407,6 +3430,7 @@ function spawnObject(x, y, vx=0, vy=0) {
       playSpawn();
       playSound(300, 0.2, 'triangle', 0.1);
       pointerDown = false;
+      markExampleEdited();
       return;
     }
     case 'chain-link': {
@@ -4223,11 +4247,13 @@ function randomExplosion() {
 
 // ── CHAOS BUTTONS ──
 document.getElementById('btn-explode').addEventListener('click', () => {
+  markExampleEdited();
   haptic([50, 30, 80]);
   randomExplosion();
 });
 
 document.getElementById('btn-quake').addEventListener('click', () => {
+  markExampleEdited();
   haptic([20, 10, 20, 10, 40, 10, 60]);
   shakeIntensity = 25;
   const allBodies = Composite.allBodies(world);
@@ -4244,12 +4270,14 @@ document.getElementById('btn-quake').addEventListener('click', () => {
 });
 
 document.getElementById('btn-wind').addEventListener('click', () => {
+  markExampleEdited();
   windForce = (Math.random() > 0.5 ? 1 : -1) * 0.002;
   windTimer = 180; // 3 seconds at 60fps
   playSound(300, 0.3, 'sawtooth', 0.06);
 });
 
 document.getElementById('btn-blackhole').addEventListener('click', () => {
+  markExampleEdited();
   haptic([10, 5, 10, 5, 10, 5, 30]);
   blackHoleActive = true;
   blackHoleTimer = 300; // 5 seconds at 60fps
@@ -4261,6 +4289,7 @@ document.getElementById('btn-blackhole').addEventListener('click', () => {
 });
 
 document.getElementById('btn-antigrav').addEventListener('click', () => {
+  markExampleEdited();
   antiGravActive = true;
   antiGravTimer = 240; // 4 seconds at 60fps
   // Initial upward kick
@@ -4283,6 +4312,7 @@ document.getElementById('btn-antigrav').addEventListener('click', () => {
 
 document.getElementById('btn-timewarp').addEventListener('click', () => {
   if (timeWarpActive) return; // don't stack
+  markExampleEdited();
   timeWarpActive = true;
   timeWarpTimer = 300; // 5 seconds at 60fps
   playSound(200, 0.6, 'sine', 0.1);
@@ -4298,6 +4328,7 @@ document.getElementById('btn-timewarp').addEventListener('click', () => {
 });
 
 document.getElementById('btn-rain').addEventListener('click', () => {
+  markExampleEdited();
   for (let i = 0; i < 20; i++) schedulePhysicsAction('rain', {}, i * 80);
   playSound(1200, 0.2, 'sine', 0.08);
   playSound(800, 0.3, 'square', 0.04);
@@ -4305,6 +4336,7 @@ document.getElementById('btn-rain').addEventListener('click', () => {
 });
 
 document.getElementById('btn-gravflip').addEventListener('click', () => {
+  markExampleEdited();
   haptic([25]);
   gravityAngle = (gravityAngle + 1) % 4;
   const dirs = [
@@ -4333,6 +4365,7 @@ document.getElementById('btn-gravflip').addEventListener('click', () => {
 
 document.getElementById('btn-megabounce').addEventListener('click', () => {
   if (megaBounceActive) return;
+  markExampleEdited();
   haptic([20, 10, 40]);
   megaBounceActive = true;
   megaBounceTimer = 300; // 5 seconds
@@ -4363,6 +4396,7 @@ let vortexCenter = { x: 0, y: 0 };
 
 document.getElementById('btn-vortex').addEventListener('click', () => {
   if (vortexActive) return;
+  markExampleEdited();
   vortexActive = true;
   vortexTimer = 300; // 5 seconds
   vortexCenter = { x: canvas.width / 2, y: canvas.height / 2 };
@@ -4381,6 +4415,7 @@ document.getElementById('btn-vortex').addEventListener('click', () => {
 
 document.getElementById('btn-tornado').addEventListener('click', () => {
   if (tornadoActive) return;
+  markExampleEdited();
   tornadoActive = true;
   tornadoTimer = 360; // 6 seconds
   tornadoX = Math.random() > 0.5 ? -30 : canvas.width + 30;
@@ -4392,6 +4427,7 @@ document.getElementById('btn-tornado').addEventListener('click', () => {
 
 document.getElementById('btn-freeze').addEventListener('click', () => {
   if (freezeActive) return;
+  markExampleEdited();
   freezeActive = true;
   freezeTimer = 180; // 3 seconds
   frozenVelocities.clear();
@@ -4418,6 +4454,7 @@ document.getElementById('btn-freeze').addEventListener('click', () => {
 
 document.getElementById('btn-popcorn').addEventListener('click', () => {
   if (popcornActive) return;
+  markExampleEdited();
   popcornActive = true;
   popcornTimer = 480; // 8 seconds of popping
   shakeIntensity = 6;
@@ -4435,6 +4472,7 @@ document.getElementById('btn-popcorn').addEventListener('click', () => {
 document.getElementById('btn-shuffle').addEventListener('click', () => {
   const dynBods = Composite.allBodies(world).filter(b => !b.isStatic);
   if (dynBods.length < 2) return;
+  markExampleEdited();
   // Collect all positions, shuffle them, reassign
   const positions = dynBods.map(b => ({ x: b.position.x, y: b.position.y }));
   for (let i = positions.length - 1; i > 0; i--) {
@@ -4462,6 +4500,7 @@ document.getElementById('btn-shuffle').addEventListener('click', () => {
 
 document.getElementById('btn-target').addEventListener('click', () => {
   if (targetMode) return;
+  markExampleEdited();
   targetMode = true;
   targetTimer = 900; // 15 seconds at 60fps
   targetScore = 0;
@@ -4490,6 +4529,7 @@ document.getElementById('btn-target').addEventListener('click', () => {
 });
 
 document.getElementById('btn-ocean').addEventListener('click', () => {
+  markExampleEdited();
   oceanMode = !oceanMode;
   const btn = document.getElementById('btn-ocean');
   if (oceanMode) {
@@ -4510,6 +4550,7 @@ document.getElementById('btn-ocean').addEventListener('click', () => {
 });
 
 document.getElementById('btn-jenga').addEventListener('click', () => {
+  markExampleEdited();
   const cx = canvas.width / 2;
   const baseY = canvas.height - 40;
   const blockW = 80, blockH = 18, gap = 1;
@@ -4683,7 +4724,8 @@ function drawClearVortex(timestamp) {
 }
 
 function finishClear(playFeedback = true) {
-  exampleMachine = exampleMachineArt = legacyExampleViewport = null;
+  exampleMachine = exampleMachineArt = null;
+  document.getElementById('save-feedback').classList.remove('example-loaded');
   setMachineViewport(null);
   clearAnimating = false;
   clearVortex = null;
@@ -4940,6 +4982,7 @@ document.getElementById('btn-clear').addEventListener('click', () => {
     return;
   }
 
+  markExampleEdited();
   startClearVortex(bodiesToClear);
 });
 
@@ -9817,7 +9860,7 @@ function fireCannon(cannon) {
   markSpawnPop(ball, cannon.cannonFiredAt);
   Composite.add(world, ball);
   addCannonBurst(shot);
-  if (!exampleMachine) showCannonFeedback('CANNON FIRED!');
+  if (!isExampleDemo()) showCannonFeedback('CANNON FIRED!');
   playSound(150, 0.12, 'square', 0.095);
   playSound(520, 0.06, 'triangle', 0.05);
   haptic([12, 18, 8]);
@@ -9827,7 +9870,10 @@ function fireCannon(cannon) {
 
 function placeOrFireCannonAt(pos) {
   const existing = findCannonAt(pos);
-  if (existing) return fireCannon(existing);
+  if (existing) {
+    markExampleEdited();
+    return fireCannon(existing);
+  }
 
   const placement = getCannonPlacement(pos, canvas.width, canvas.height);
   const body = createCannonBody(placement);
@@ -10082,7 +10128,7 @@ function toggleHatch(entry) {
   entry.body.hatchTargetAngle = entry.targetAngle;
   entry.body.hatchOpen = opening;
   addHatchBurst(entry, opening);
-  if (!exampleMachine) showHatchFeedback(opening ? 'HATCH OPENING • DROP!' : 'HATCH CLOSING');
+  if (!isExampleDemo()) showHatchFeedback(opening ? 'HATCH OPENING • DROP!' : 'HATCH CLOSING');
   playSound(opening ? 360 : 620, 0.1, 'square', 0.065);
   haptic(opening ? [8, 10, 8] : [7]);
   return { ...entry, placed:false, opening };
@@ -10090,7 +10136,10 @@ function toggleHatch(entry) {
 
 function placeOrToggleHatchAt(pos) {
   const existing = findHatchAt(pos);
-  if (existing) return toggleHatch(existing);
+  if (existing) {
+    markExampleEdited();
+    return toggleHatch(existing);
+  }
 
   const placement = getHatchPlacement(pos, canvas.width, canvas.height);
   const body = createHatchBody(placement);
@@ -12133,7 +12182,6 @@ function findTripwireAt(pos, radius = TRIPWIRE_TOUCH_RADIUS) {
 
 function removeTripwire(entry, point, silent = false) {
   tripwires = tripwires.filter(candidate => candidate !== entry);
-  if (tripwireTarget?.entry === entry) tripwireTarget = null;
   if (!silent) {
     addTripwireBurst(point, null, '#aaaaaa');
     showTripwireFeedback('TRIPWIRE: ERASED', '#aaaaaa');
@@ -12148,63 +12196,10 @@ function eraseTripwireAt(pos) {
   return match ? removeTripwire(match.entry, match.point) : false;
 }
 
-const TRIPWIRE_MODES = [
-  {kind:'kick',label:'Tripwire'}, {kind:'cannon',label:'Fire Cannon'}, {kind:'bomb',label:'Light Fuse'},
-  {kind:'hatch',label:'Open Hatch'}, {kind:'gravity',label:'Moon Switch'}, {kind:'fireworks',label:'Fireworks'}
-];
-let tripwireMode = 0, tripwireTarget = null;
-const tripwireButton = document.querySelector('[data-tool="tripwire"]');
-const tripwireButtonLabel = tripwireButton.lastChild;
-
-function updateTripwireButton() {
-  tripwireButtonLabel.textContent = TRIPWIRE_MODES[tripwireMode].label;
-}
-
-function configureTripwireOutput(entry) {
-  const {kind,label} = TRIPWIRE_MODES[tripwireMode];
-  if (kind === 'gravity' || kind === 'fireworks') {
-    entry.output = kind === 'gravity' ? {kind,planet:'Moon'} : {
-      kind,
-      x:Math.max(112,Math.min(canvas.width-112,(entry.start.x+entry.end.x)/2)),
-      y:Math.max(108,Math.min(canvas.height-36,(entry.start.y+entry.end.y)/2))
-    };
-    entry.fired = false;
-    showTripwireFeedback('TRIPWIRE ARMED • ' + label.toUpperCase());
-  } else {
-    tripwireTarget = {entry,kind};
-    showTripwireFeedback('TAP A ' + (kind === 'bomb' ? 'BOMB' : kind.toUpperCase()));
-  }
-}
-
-function pickTripwireTarget(pos) {
-  const {entry,kind} = tripwireTarget;
-  const body = kind === 'cannon' ? findCannonAt(pos) : kind === 'hatch' ? findHatchAt(pos)?.body :
-    Matter.Query.point(Composite.allBodies(world),pos).find(candidate => candidate.isBomb);
-  if (!body) return false;
-  entry.output = kind === 'hatch' ? {kind,bodies:[body]} : {kind,body};
-  entry.fired = false;
-  entry.cooldowns.clear();
-  tripwireTarget = null;
-  showTripwireFeedback('TRIPWIRE ARMED • ' + TRIPWIRE_MODES[tripwireMode].label.toUpperCase());
-  return true;
-}
-
 function placeOrReverseTripwireAt(pos) {
-  if (tripwireTarget) return pickTripwireTarget(pos);
   if (!tripwireStart) {
     const existing = findTripwireAt(pos);
     if (existing) {
-      if (tripwireMode) {
-        configureTripwireOutput(existing.entry);
-        return 'configured';
-      }
-      if (existing.entry.output) {
-        delete existing.entry.output;
-        delete existing.entry.fired;
-        existing.entry.cooldowns.clear();
-        showTripwireFeedback('TRIPWIRE RESTORED • KICK');
-        return 'configured';
-      }
       existing.entry.direction *= -1;
       existing.entry.cooldowns.clear();
       const kick = {
@@ -12257,7 +12252,6 @@ function placeOrReverseTripwireAt(pos) {
   playSound(640, 0.11, 'square', 0.055);
   playSound(980, 0.14, 'triangle', 0.045);
   haptic([6, 7, 9]);
-  if (tripwireMode) configureTripwireOutput(entry);
   return entry;
 }
 
@@ -12277,7 +12271,6 @@ function loadFireworkVolley(x,y) {
 }
 
 function launchFireworkVolley(output) {
-  output.shots ??= loadFireworkVolley(output.x,output.y);
   for (let i = 0; i < output.shots.length; i++) {
     const rocket = output.shots[i];
     if (Composite.get(world,rocket.id,'body') !== rocket) continue;
@@ -12329,7 +12322,7 @@ function updateTripwires() {
   );
   const liveBodies = Composite.bodySet(world);
   tripwires.forEach(entry => {
-    if (entry.fired || tripwireTarget?.entry === entry) return;
+    if (entry.fired) return;
     entry.cooldowns.forEach((frames, bodyId) => {
       if (frames <= 1) entry.cooldowns.delete(bodyId);
       else entry.cooldowns.set(bodyId, frames - 1);
@@ -12344,7 +12337,7 @@ function updateTripwires() {
         entry.fired = true;
         activateTripwireOutput(entry.output);
         addTripwireBurst(contact.point, null);
-        if (!exampleMachine) showTripwireFeedback('TRIPWIRE FIRED • ' + entry.output.kind.toUpperCase());
+        if (!isExampleDemo()) showTripwireFeedback('TRIPWIRE FIRED • ' + entry.output.kind.toUpperCase());
         return;
       }
       const velocity = getTripwireKickVelocity(body.velocity, entry.geometry, entry.direction);
@@ -12357,7 +12350,7 @@ function updateTripwires() {
         y:entry.geometry.normal.y * entry.direction
       };
       addTripwireBurst(contact.point, kick);
-      if (!exampleMachine) showTripwireFeedback(`TRIPWIRE FIRED • ${getTripwireDirectionName(entry)}`);
+      if (!isExampleDemo()) showTripwireFeedback(`TRIPWIRE FIRED • ${getTripwireDirectionName(entry)}`);
       playSound(900 + Math.random() * 160, 0.08, 'sawtooth', 0.06);
       haptic([8, 5, 10]);
     });
@@ -14532,6 +14525,13 @@ function drawTrajectoryPreview(start, launch) {
   ctx.restore();
 }
 
+function finishPointerTool(result) {
+  pointerDown = false;
+  // Multi-tap tools can select a part, cancel, or miss without editing it.
+  if (result != null && result !== false &&
+      !['selected', 'cancelled', 'blocked', 'stationary', 'still'].includes(result)) markExampleEdited();
+}
+
 function onDown(e) {
   if (e.cancelable) e.preventDefault();
   if (clearAnimating) return;
@@ -14556,7 +14556,7 @@ function onDown(e) {
   // Portal placement
   if (currentTool === 'portal') {
     placePortal(pos.x, pos.y);
-    pointerDown = false;
+    finishPointerTool(true);
     return;
   }
 
@@ -14587,6 +14587,7 @@ function onDown(e) {
         });
         Composite.add(world, rope);
         ropes.push(rope);
+        markExampleEdited();
         // Particles at both ends
         for (const b of [ropeFirstBody, nearest]) {
           for (let i = 0; i < 5; i++) {
@@ -14607,476 +14608,408 @@ function onDown(e) {
 
   // Strut tool — tap two build parts to brace them at a fixed distance.
   if (currentTool === 'strut') {
-    strutBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(strutBodiesAt(pos));
     return;
   }
 
   // Rotate tool — snap a standalone object through a deliberate quarter-turn.
   if (currentTool === 'rotate') {
-    rotateBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(rotateBodyAt(pos));
     return;
   }
 
   // Fusion tool — combine two standalone bodies into one momentum-preserving core.
   if (currentTool === 'fusion') {
-    fuseBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(fuseBodiesAt(pos));
     return;
   }
 
   // Hinge tool — pin two tapped body points together while preserving free rotation.
   if (currentTool === 'hinge') {
-    hingeBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(hingeBodiesAt(pos));
     return;
   }
 
   // Spring tool — connect two parts with a shortened elastic constraint.
   if (currentTool === 'spring') {
-    springBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(springBodiesAt(pos));
     return;
   }
 
   // Launch tool — select one object, then fire it toward a tapped destination.
   if (currentTool === 'launch') {
-    launchBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(launchBodyAt(pos));
     return;
   }
 
   // Float tool — toggle local gravity cancellation on a standalone body.
   if (currentTool === 'float') {
-    toggleFloatAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleFloatAt(pos));
     return;
   }
 
   // Pivot tool — pin one dynamic part to the world while preserving rotation.
   if (currentTool === 'pivot') {
-    togglePivotAt(pos);
-    pointerDown = false;
+    finishPointerTool(togglePivotAt(pos));
     return;
   }
 
   if (currentTool === 'bank') {
-    bankBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(bankBodyAt(pos));
     return;
   }
 
   // Trim tool — remove spin once while leaving linear travel intact.
   if (currentTool === 'trim') {
-    trimBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(trimBodyAt(pos));
     return;
   }
 
   // Deflect tool — quarter-turn travel without changing orientation or spin.
   if (currentTool === 'deflect') {
-    deflectBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(deflectBodyAt(pos));
     return;
   }
 
   // Reverse tool — instantly invert one moving part's linear and angular motion.
   if (currentTool === 'reverse') {
-    reverseBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(reverseBodyAt(pos));
     return;
   }
 
   // Punch tool — strike one dynamic part upward; off-center hits add torque.
   if (currentTool === 'punch') {
-    punchBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(punchBodyAt(pos));
     return;
   }
 
   // Blink tool — select one standalone object, then teleport it to a destination.
   if (currentTool === 'blink') {
-    blinkBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(blinkBodyAt(pos));
     return;
   }
 
   // Squash tool — cycle one standalone object's proportions through wide, tall, and original.
   if (currentTool === 'squash') {
-    squashBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(squashBodyAt(pos));
     return;
   }
 
   // Pulse tool — blast every nearby dynamic body away from the tapped point.
   if (currentTool === 'pulse') {
-    pulseAt(pos);
-    pointerDown = false;
+    finishPointerTool(pulseAt(pos).length > 0);
     return;
   }
 
   // Relay tool — select two standalone bodies to exchange motion without moving them.
   if (currentTool === 'relay') {
-    relayBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(relayBodiesAt(pos));
     return;
   }
 
   // Curve tool — steer one moving body 90 degrees while preserving its speed.
   if (currentTool === 'curve') {
-    curveBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(curveBodyAt(pos));
     return;
   }
 
   // Swirl tool — curl every nearby dynamic body around the tapped point.
   if (currentTool === 'swirl') {
-    swirlAt(pos);
-    pointerDown = false;
+    finishPointerTool(swirlAt(pos).length > 0);
     return;
   }
 
   // Brake tool — remove one dynamic part's movement and spin without anchoring it.
   if (currentTool === 'brake') {
-    brakeBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(brakeBodyAt(pos));
     return;
   }
 
   // Thruster tool — toggle continuous force along a dynamic part's facing direction.
   if (currentTool === 'thruster') {
-    toggleThrusterAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleThrusterAt(pos));
     return;
   }
 
   // Phase tool — toggle one dynamic part between normal and collision-free physics.
   if (currentTool === 'phase') {
-    togglePhaseAt(pos);
-    pointerDown = false;
+    finishPointerTool(togglePhaseAt(pos));
     return;
   }
 
   // Gyro tool — toggle persistent self-leveling toward the nearest quarter-turn.
   if (currentTool === 'gyro') {
-    toggleGyroAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleGyroAt(pos));
     return;
   }
 
   // Charge tool — cycle one dynamic part through positive, negative, and neutral polarity.
   if (currentTool === 'charge') {
-    cycleChargeAt(pos);
-    pointerDown = false;
+    finishPointerTool(cycleChargeAt(pos));
     return;
   }
 
   // Twist tool — give one dynamic part a capped one-shot angular kick.
   if (currentTool === 'twist') {
-    twistBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(twistBodyAt(pos));
     return;
   }
 
   // Lift tool — toggle inverted local gravity on one dynamic part.
   if (currentTool === 'lift') {
-    toggleLiftAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleLiftAt(pos));
     return;
   }
 
   // Orbit tool — select one dynamic part, then set a remote center for continuous orbital motion.
   if (currentTool === 'orbit') {
-    orbitBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(orbitBodyAt(pos));
     return;
   }
 
   // Weld tool — lock two tapped build parts together at a rigid seam.
   if (currentTool === 'weld') {
-    weldBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(weldBodiesAt(pos));
     return;
   }
 
   // Tether tool — connect one dynamic part to a remote world point with an elastic cord.
   if (currentTool === 'tether') {
-    tetherBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(tetherBodyAt(pos));
     return;
   }
 
   // Stack tool — place one standalone movable part neatly on top of another part.
   if (currentTool === 'stack') {
-    stackBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(stackBodiesAt(pos));
     return;
   }
 
   // Mirror tool — reflect one standalone part and its motion across the canvas centerline.
   if (currentTool === 'mirror') {
-    mirrorBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(mirrorBodyAt(pos));
     return;
   }
 
   // Web tool — place a collision-triggered sticky trap or release everything it caught.
   if (currentTool === 'web') {
-    placeOrReleaseWebAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrReleaseWebAt(pos));
     return;
   }
 
   // Ramp tool — place a solid triangular slope or flip an existing ramp in place.
   if (currentTool === 'ramp') {
-    placeOrFlipRampAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrFlipRampAt(pos));
     return;
   }
 
   // Pinwheel tool — place a pinned four-arm rotor or kick an existing one in reverse.
   if (currentTool === 'pinwheel') {
-    placeOrKickPinwheelAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrKickPinwheelAt(pos));
     return;
   }
 
   // Basket tool — place a dynamic open-top catcher or hop and tip an existing basket.
   if (currentTool === 'basket') {
-    placeOrTipBasketAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrTipBasketAt(pos));
     return;
   }
 
   // Cannon tool — place a reusable launcher or fire a real dynamic cannonball.
   if (currentTool === 'cannon') {
-    placeOrFireCannonAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrFireCannonAt(pos));
     return;
   }
 
   // Elevator tool — place a vertical transport platform or reverse its destination.
   if (currentTool === 'elevator') {
-    placeOrToggleElevatorAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrToggleElevatorAt(pos));
     return;
   }
 
   // Recycler tool — place an intake or eject its stored scrap as one physical ball.
   if (currentTool === 'recycler') {
-    placeOrEjectRecyclerAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrEjectRecyclerAt(pos));
     return;
   }
 
   // Hatch tool — place a colliding trapdoor or swing an existing hatch open or closed.
   if (currentTool === 'hatch') {
-    placeOrToggleHatchAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrToggleHatchAt(pos));
     return;
   }
 
   // Piston tool — place a horizontal ram or send it to the opposite stop.
   if (currentTool === 'piston') {
-    placeOrTogglePistonAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrTogglePistonAt(pos));
     return;
   }
 
   // Parachute tool — deploy or release gravity-aware drag on one dynamic part.
   if (currentTool === 'parachute') {
-    toggleParachuteAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleParachuteAt(pos));
     return;
   }
 
   // Saw tool — place a pinned cutting blade or reverse an existing blade.
   if (currentTool === 'saw') {
-    placeOrReverseSawAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrReverseSawAt(pos));
     return;
   }
 
   // Funnel tool — place a two-rail chute or rotate an existing funnel a quarter-turn.
   if (currentTool === 'funnel') {
-    placeOrRotateFunnelAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrRotateFunnelAt(pos));
     return;
   }
 
   // Catapult tool — place a reusable arm or launch objects resting in its cup.
   if (currentTool === 'catapult') {
-    placeOrFireCatapultAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrFireCatapultAt(pos));
     return;
   }
 
   // Press tool — place a hydraulic press or close/open an existing machine.
   if (currentTool === 'press') {
-    placeOrTogglePressAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrTogglePressAt(pos));
     return;
   }
 
   // Zipline tool — select one loose part, then send it along a powered cable.
   if (currentTool === 'zipline') {
-    ziplineBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(ziplineBodyAt(pos));
     return;
   }
 
   // Siphon tool — transfer physical area from one loose part to another.
   if (currentTool === 'siphon') {
-    siphonBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(siphonBodiesAt(pos));
     return;
   }
 
   // Gearbox tool — couple two loose parts so their edge speeds stay opposite and proportional.
   if (currentTool === 'gearbox') {
-    gearboxBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(gearboxBodiesAt(pos));
     return;
   }
 
   // Rail tool — select a loose part, then constrain it to a finite sliding guide.
   if (currentTool === 'rail') {
-    railBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(railBodyAt(pos));
     return;
   }
 
   // Sieve tool — place a physical size filter or cycle its center opening.
   if (currentTool === 'sieve') {
-    placeOrCycleSieveAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrCycleSieveAt(pos));
     return;
   }
 
   // Winch tool — suspend one loose part from a powered cable or operate its spool.
   if (currentTool === 'winch') {
-    winchBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(winchBodyAt(pos));
     return;
   }
 
   // Tripwire tool — stretch a crossing sensor or reverse an existing beam's launch side.
   if (currentTool === 'tripwire') {
-    placeOrReverseTripwireAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrReverseTripwireAt(pos));
     return;
   }
 
   // Ratchet tool — cycle a passive one-way rotational lock on an existing part.
   if (currentTool === 'ratchet') {
-    cycleRatchetAt(pos);
-    pointerDown = false;
+    finishPointerTool(cycleRatchetAt(pos));
     return;
   }
 
   // Breaklink tool — join two parts with an overstretch-triggered release.
   if (currentTool === 'breaklink') {
-    breaklinkBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(breaklinkBodiesAt(pos));
     return;
   }
 
   // Damper tool — dissipate relative motion without storing spring energy.
   if (currentTool === 'damper') {
-    dampBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(dampBodiesAt(pos));
     return;
   }
 
   // Pulley tool — route one shared cable through a fixed world wheel.
   if (currentTool === 'pulley') {
-    pulleyAt(pos);
-    pointerDown = false;
+    finishPointerTool(pulleyAt(pos));
     return;
   }
 
   // One-way tool — place a directional platform or reverse its permitted travel.
   if (currentTool === 'oneway') {
-    placeOrReverseOnewayAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrReverseOnewayAt(pos));
     return;
   }
 
   // Torsion tool — couple spin with an angular spring, leaving translation free.
   if (currentTool === 'torsion') {
-    torsionAt(pos);
-    pointerDown = false;
+    finishPointerTool(torsionAt(pos));
     return;
   }
 
   // Syrup tool — pour a local viscous pool, or drain the tapped pool.
   if (currentTool === 'syrup') {
-    placeOrDrainSyrupAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrDrainSyrupAt(pos));
     return;
   }
 
   // Keel tool — attach or remove local sideways grip without imposing a world path.
   if (currentTool === 'keel') {
-    toggleKeelAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleKeelAt(pos));
     return;
   }
 
   // Cam tool — a powered eccentric rim lifts loads, and stops/resumes on tap.
   if (currentTool === 'cam') {
-    placeOrToggleCamAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrToggleCamAt(pos));
     return;
   }
 
   // Rack tool — couple the first part's spin with relative horizontal travel.
   if (currentTool === 'rack') {
-    rackAt(pos);
-    pointerDown = false;
+    finishPointerTool(rackAt(pos));
     return;
   }
 
   // Clutch tool — passively share spin without locking translation or angle.
   if (currentTool === 'clutch') {
-    clutchAt(pos);
-    pointerDown = false;
+    finishPointerTool(clutchAt(pos));
     return;
   }
 
   // Latch tool — arm a one-shot contact catch, disarm, or release either end.
   if (currentTool === 'latch') {
-    latchAt(pos);
-    pointerDown = false;
+    finishPointerTool(latchAt(pos));
     return;
   }
 
   // Hopper tool — attach a support-sensing automatic jumping foot.
   if (currentTool === 'hopper') {
-    toggleHopperAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleHopperAt(pos));
     return;
   }
 
   // Snip tool — cut one visible physical connection without removing its bodies.
   if (currentTool === 'snip') {
-    snipConstraintAt(pos);
-    pointerDown = false;
+    finishPointerTool(snipConstraintAt(pos));
     return;
   }
 
   // Fission tool — replace one standalone body with two smaller, separating twins.
   if (currentTool === 'fission') {
-    fissionBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(fissionBodyAt(pos));
     return;
   }
 
   // Alchemy tool — cycle a standalone body's real physics material.
   if (currentTool === 'alchemy') {
-    transmuteBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(transmuteBodyAt(pos));
     return;
   }
 
@@ -15096,6 +15029,13 @@ function onDown(e) {
         grabHistory = [{ x: pos.x, y: pos.y, t: Date.now() }];
         Body.setVelocity(b, { x: 0, y: 0 });
         Body.setAngularVelocity(b, 0);
+        if (isExampleDemo()) {
+          markExampleEdited();
+          const pointer = getPointerPos(e);
+          grabOffsetX = pointer.x - b.position.x;
+          grabOffsetY = pointer.y - b.position.y;
+          grabHistory[0] = { x:pointer.x, y:pointer.y, t:Date.now() };
+        }
         playSound(600, 0.08, 'sine', 0.06);
         break;
       }
@@ -15106,50 +15046,43 @@ function onDown(e) {
 
   // Eraser tool — tap a placed object to delete it with a poof.
   if (currentTool === 'eraser') {
-    eraseBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(eraseBodyAt(pos));
     return;
   }
 
   // Anchor tool — tap a dynamic object to lock it in place; tap again to release.
   if (currentTool === 'anchor') {
-    toggleAnchorAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleAnchorAt(pos));
     return;
   }
 
   // Resize tool — tap a standalone body to grow or shrink it.
   if (currentTool === 'resize') {
-    resizeBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(resizeBodyAt(pos));
     return;
   }
 
   // Clone tool — tap a standalone body to duplicate it nearby.
   if (currentTool === 'clone') {
-    cloneBodyAt(pos);
-    pointerDown = false;
+    finishPointerTool(cloneBodyAt(pos));
     return;
   }
 
   // Motor tool — tap a body to cycle clockwise, counter-clockwise, and off.
   if (currentTool === 'motor') {
-    toggleMotorAt(pos);
-    pointerDown = false;
+    finishPointerTool(toggleMotorAt(pos));
     return;
   }
 
   // Flipper tool — tap empty canvas to place one; tap a placed paddle to fire it.
   if (currentTool === 'flipper') {
-    placeOrActivateFlipperAt(pos);
-    pointerDown = false;
+    finishPointerTool(placeOrActivateFlipperAt(pos));
     return;
   }
 
   // Swap tool — select two standalone bodies to exchange canvas-safe positions.
   if (currentTool === 'swap') {
-    swapBodiesAt(pos);
-    pointerDown = false;
+    finishPointerTool(swapBodiesAt(pos));
     return;
   }
 
@@ -15160,6 +15093,7 @@ function onDown(e) {
       const dx = pos.x - b.position.x;
       const dy = pos.y - b.position.y;
       if (dx*dx + dy*dy < 900) { // ~30px radius
+        markExampleEdited();
         explodeBomb(b);
         pointerDown = false;
         return;
@@ -15243,7 +15177,7 @@ function onUp(e) {
     pointerDown = false;
     const last = dominoRunPath[dominoRunPath.length - 1];
     if (!last || Math.hypot(pos.x - last.x, pos.y - last.y) >= 5) dominoRunPath.push(pos);
-    placeDominoRun(dominoRunPath);
+    if (placeDominoRun(dominoRunPath).length) markExampleEdited();
     dominoRunPath = [];
     slingStart = null;
     slingCurrent = null;
@@ -15271,6 +15205,7 @@ function onUp(e) {
         render: { type:'drawn', color:'#ff6600' }
       });
       Composite.add(world, seg);
+      markExampleEdited();
     }
     playSound(500, 0.1, 'sine', 0.06);
     drawPoints = [];
@@ -15282,12 +15217,12 @@ function onUp(e) {
 
     if (launch.dist < 10) {
       // Simple tap — spawn at location
-      spawnObject(slingStart.x, slingStart.y);
+      if (spawnObject(slingStart.x, slingStart.y)) markExampleEdited();
     } else {
       // Slingshot launch
       haptic([15]);
       playWhoosh(launch.power); // Launch sound scaled to power
-      spawnObject(slingStart.x, slingStart.y, launch.vx, launch.vy);
+      if (spawnObject(slingStart.x, slingStart.y, launch.vx, launch.vy)) markExampleEdited();
     }
   }
 
@@ -20463,7 +20398,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
   // Portal teleportation
   if (portals.length === 2) {
     // Decay cooldowns
-    if (!paused) portalCooldowns.forEach((val, key) => {
+    if (wallTick && !paused) portalCooldowns.forEach((val, key) => {
       if (val <= 0) portalCooldowns.delete(key);
       else portalCooldowns.set(key, val - 1);
     });
@@ -20857,7 +20792,11 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
     updateZiplines(stepScale);
     updateRails();
     updateRatchets();
-    if (exampleMachine) ChaosRubeMachines.tick(exampleMachine, RUBE_VIEW, stepScale);
+    if (exampleMachine) {
+      const wasDemo = isExampleDemo();
+      ChaosRubeMachines.tick(exampleMachine, RUBE_VIEW, stepScale);
+      if (wasDemo && !isExampleDemo()) endExamplePresentation();
+    }
   }
   engine.forceScale = 1;
 }
@@ -21636,7 +21575,7 @@ function loop(timestamp) {
     }
   }
 
-  if (!exampleMachine) {
+  if (!isExampleDemo()) {
     // Impact combo callout
     if (comboCount >= 3 && comboTimer > 0) {
       const comboScale = 1 + Math.min(comboCount * 0.035, 0.45);
@@ -21915,6 +21854,7 @@ document.addEventListener('keydown', (e) => {
   if (konamiBuffer.length === konamiCode.length &&
       konamiBuffer.every((k, i) => k === konamiCode[i])) {
     // ULTRA CHAOS!
+    markExampleEdited();
     ultraChaosActive = true;
     ultraChaosTimer = 600; // 10 seconds of mayhem
     konamiBuffer = [];
@@ -22514,7 +22454,6 @@ function loadExample(id) {
 function captureGameState() {
   return {
     rubeMachine: exampleMachine,
-    exampleViewport: legacyExampleViewport,
     bodies: Composite.allBodies(world).filter(body => body.label !== 'wall'),
     constraints: Composite.allConstraints(world),
     state: {
@@ -22575,17 +22514,8 @@ function readGameSave(serialized) {
       !(game.lesson.goalsReached instanceof Set) || !Array.isArray(game.lesson.goals) ||
       !Array.isArray(game.lesson.spawnedLessonObjects) || typeof game.lesson.active !== 'boolean') throw new Error('Invalid game save');
   game.rubeMachine ??= null;
-  if (game.rubeMachine?.version === undefined && Array.isArray(game.rubeMachine?.stations) &&
-      globalThis.ChaosRubeMachines?.ids.includes(game.rubeMachine.id)) {
-    game.exampleViewport = ChaosRubeMachines.viewport(Boolean(game.rubeMachine.phone));
-    game.state.pendingPhysicsActions = game.state.pendingPhysicsActions?.filter(action => action?.dueAtExampleFrame === undefined);
-    game.rubeMachine = null;
-  }
-  if (game.exampleViewport && ![false,true].some(phone => {
-    const viewport = globalThis.ChaosRubeMachines?.viewport(phone);
-    return viewport?.width === game.exampleViewport.width && viewport.height === game.exampleViewport.height;
-  })) throw new Error('Invalid example viewport');
-  if (game.rubeMachine !== null && !globalThis.ChaosRubeMachines?.valid(game.rubeMachine)) throw new Error('Invalid example machine');
+  if (game.rubeMachine !== null && (!globalThis.ChaosRubeMachines?.valid(game.rubeMachine) ||
+      game.rubeMachine.edited !== undefined && typeof game.rubeMachine.edited !== 'boolean')) throw new Error('Invalid example machine');
   // Validate the full snapshot before touching the live world. New state fields
   // must be added to capture/apply together; older formats need an explicit migration.
   // Version 1 saves predating Breaklink have no links to restore.
@@ -22646,8 +22576,8 @@ function readGameSave(serialized) {
             !Object.hasOwn(gravityPresets,output.planet.toLowerCase())) throw new Error('Invalid tripwire gravity');
         break;
       case 'fireworks':
-        if (!vector(output) || ((entry.fired || output.shots !== undefined) && (!Array.isArray(output.shots) ||
-            output.shots.length !== 5 || output.shots.some(shot => !savedBody(shot))))) throw new Error('Invalid tripwire fireworks');
+        if (!vector(output) || !Array.isArray(output.shots) ||
+            output.shots.length !== 5 || output.shots.some(shot => !savedBody(shot))) throw new Error('Invalid tripwire fireworks');
         break;
       default: throw new Error('Unknown tripwire output');
     }
@@ -22764,8 +22694,6 @@ function readGameSave(serialized) {
 function restoreGameState(game) {
   finishClear(false);
   exampleMachine = game.rubeMachine;
-  legacyExampleViewport = game.exampleViewport ?? null;
-  if (legacyExampleViewport) setMachineViewport(legacyExampleViewport);
   if (exampleMachine) {
     setMachineViewport(ChaosRubeMachines.viewport(exampleMachine.phone));
     exampleMachineArt = ChaosRubeMachines.prepare(exampleMachine, () => document.createElement('canvas'));
@@ -22847,9 +22775,9 @@ function restoreGameState(game) {
   window._gravFlipTimer = 0;
 }
 
-function showSaveFeedback(message, exampleLoaded = false) {
+function showSaveFeedback(message, loaded = false) {
   clearTimeout(saveFeedbackTimer);
-  saveFeedback.classList.toggle('example-loaded', exampleLoaded);
+  saveFeedback.classList.toggle('example-loaded', loaded && isExampleDemo());
   saveFeedback.textContent = message;
   saveFeedbackTimer = setTimeout(() => { saveFeedback.textContent = ''; }, 5000);
 }
@@ -22927,7 +22855,7 @@ function promptExampleLoad(example) {
   requestSaveConfirmation(`Load ${example.name}?`, `${example.description} This replaces your current game. Your saved slots stay as they are.`, 'Load example', () => {
     try {
       loadExample(example.id);
-      showSaveFeedback(`LOADED ${example.name.toUpperCase()}`, Boolean(exampleMachine));
+      showSaveFeedback(`LOADED ${example.name.toUpperCase()}`, true);
       playSound(600, 0.12, 'sine', 0.06);
     } catch {
       showSaveFeedback('EXAMPLE CANNOT BE LOADED · TRY ANOTHER SCENE');
@@ -23004,7 +22932,7 @@ document.getElementById('btn-load').addEventListener('click', () => {
   catch { showSaveFeedback(`SLOT ${slot} CANNOT BE LOADED · TRY ANOTHER SLOT OR SAVE AGAIN`); return; }
   requestSaveConfirmation(`Load Slot ${slot}?`, 'This replaces your current game. Save it to another slot first if you want to keep it.', 'Load game', () => {
     restoreGameState(game);
-    showSaveFeedback(`LOADED SLOT ${slot}`);
+    showSaveFeedback(`LOADED SLOT ${slot}`, true);
     playSound(600, 0.12, 'sine', 0.06);
   });
 });

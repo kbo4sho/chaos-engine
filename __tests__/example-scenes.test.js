@@ -12,6 +12,7 @@ const liveHarnesses = [];
 
 function gameHarness(stored = {}, size = { width: 1024, height: 600 }) {
   const errors = [];
+  const drawnText = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', error => errors.push(error));
   const dom = new JSDOM(html, { url:'http://localhost', runScripts:'outside-only', virtualConsole });
@@ -20,11 +21,17 @@ function gameHarness(stored = {}, size = { width: 1024, height: 600 }) {
   const gradient = { addColorStop() {} };
   const context = new Proxy({}, { get:(_, key) => {
     if (key === 'createImageData') return (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) });
+    if (key === 'fillText') return text => drawnText.push(text);
     return key.startsWith('create') ? () => gradient : () => {};
   } });
   window.HTMLCanvasElement.prototype.getContext = () => context;
   Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { get:() => size.width });
   Object.defineProperty(window.HTMLElement.prototype, 'clientHeight', { get:() => size.height });
+  window.innerWidth = size.width;
+  window.innerHeight = size.height;
+  window.HTMLCanvasElement.prototype.getBoundingClientRect = function () {
+    return {left:0, top:0, width:this.width, height:this.height};
+  };
   window.setTimeout = (callback, ms = 0) => {
     if (typeof callback === 'function' && !ms) callback();
     return 1;
@@ -46,7 +53,13 @@ function gameHarness(stored = {}, size = { width: 1024, height: 600 }) {
   releaseSandboxOnClose(window, run);
   const click = id => window.document.getElementById(id).click();
   const feedback = () => window.document.getElementById('save-feedback').textContent;
-  const api = { window, run, click, feedback, errors };
+  const tap = (x,y) => {
+    const canvas = window.document.getElementById('game');
+    for (const type of ['mousedown', 'mouseup']) {
+      canvas.dispatchEvent(new window.MouseEvent(type, {clientX:x, clientY:y, cancelable:true}));
+    }
+  };
+  const api = { window, run, click, feedback, tap, errors, drawnText };
   liveHarnesses.push(api);
   return api;
 }
@@ -200,7 +213,122 @@ function loadMachine(api, id) {
   return slot;
 }
 
+function expectDemoPresentation(api, active) {
+  const {document} = api.window;
+  expect(document.getElementById('app').classList.contains('compact-example')).toBe(active);
+  expect(document.getElementById('save-feedback').classList.contains('example-loaded')).toBe(active);
+  for (const id of ['toolbar', 'chaos']) {
+    expect(document.getElementById('toggle-' + id).getAttribute('aria-expanded')).toBe(String(!active));
+  }
+  api.drawnText.length = 0;
+  api.run(`comboCount = 4; comboTimer = 20; destructionMeter = 25;
+    destructionLevelBanner = {text:'TEST DESTRUCTION BANNER', timer:20, color:'#fff'};
+    loop(lastTime);`);
+  expect(api.drawnText.includes('4x COMBO')).toBe(!active);
+  expect(api.drawnText.includes('TEST DESTRUCTION BANNER')).toBe(!active);
+  expect(api.drawnText.some(text => text.startsWith('💥 DESTRUCTION:'))).toBe(!active);
+}
+
+function reloadMachine(api) {
+  api.window.document.getElementById('save-slot').value = '2';
+  api.click('btn-save');
+  expect(api.feedback()).toContain('SAVED TO SLOT 2');
+  const saved = api.window.localStorage.getItem('chaos-engine-save-2');
+  const reloaded = gameHarness({'chaos-engine-save-2':saved}, machineSizes[1]);
+  reloaded.window.document.getElementById('save-slot').value = '2';
+  reloaded.click('btn-load');
+  reloaded.click('save-accept');
+  expect(reloaded.feedback()).toBe('LOADED SLOT 2');
+  return reloaded;
+}
+
+function expectToolFeedback(api) {
+  const {document} = api.window;
+  // Drive actual firing and crossing logic with controlled geometry.
+  api.run(`fireCannon(cannons[0]);
+    placeOrToggleHatchAt({x:120,y:83});
+    toggleHatch(hatches.at(-1));
+    placeOrReverseTripwireAt({x:100,y:120});
+    placeOrReverseTripwireAt({x:240,y:120});
+    const ball = Bodies.circle(170, 121, 12);
+    ball.positionPrev.y = 119;
+    Composite.add(world, ball);
+    updateTripwires();`);
+  for (const [id, message] of [
+    ['cannon', 'CANNON FIRED!'], ['hatch', 'HATCH OPENING'], ['tripwire', 'TRIPWIRE FIRED']
+  ]) {
+    const feedback = document.getElementById(id + '-feedback');
+    expect(feedback.classList.contains('active')).toBe(true);
+    expect(feedback.textContent).toContain(message);
+  }
+}
+
 describe('Rube Goldberg example machines', () => {
+  it('returns the full sandbox HUD and controls at the finale and after reloading it', () => {
+    const api = gameHarness({}, machineSizes[1]);
+    loadMachine(api, 'cinder-foundry');
+    expect(advanceExample(api, chainTimeout, 8).finale).toBe(false);
+    expectDemoPresentation(api, true);
+    expect(api.window.document.getElementById('cannon-feedback').classList.contains('active')).toBe(false);
+    expect(api.window.document.getElementById('tripwire-feedback').classList.contains('active')).toBe(false);
+
+    expect(advanceExample(api, chainTimeout, 10).finale).toBe(true);
+    expectDemoPresentation(api, false);
+    const restored = reloadMachine(api);
+    expect(restored.window.ChaosEngine.getExampleProgress().finale).toBe(true);
+    expectDemoPresentation(restored, false);
+    expectToolFeedback(restored);
+    expect([...api.errors, ...restored.errors]).toEqual([]);
+  });
+
+  it.each([
+    ['place a ball', 'ball'],
+    ['place a seesaw', 'seesaw'],
+    ['erase', 'eraser'],
+    ['fire a cannon', 'cannon'],
+    ['rain', null]
+  ])(
+    'returns the full sandbox HUD and controls after the first edit (%s) and on reload', (edit, tool) => {
+      const api = gameHarness({}, machineSizes[1]);
+      const {document} = api.window;
+      loadMachine(api, 'cinder-foundry');
+      expectDemoPresentation(api, true);
+      document.querySelector('[data-tool="eraser"]').click();
+      api.tap(25, 65);
+      expectDemoPresentation(api, true);
+
+      if (!tool) {
+        api.click('btn-rain');
+        expect(api.run('pendingPhysicsActions.some(action => action.kind === "rain")')).toBe(true);
+      } else {
+        document.querySelector(`[data-tool="${tool}"]`).click();
+        const bodyCount = api.window.ChaosEngine.getState().objectCount;
+        const {x,y} = api.run({
+          ball:'({x:25,y:65})',
+          seesaw:'({x:85,y:115})',
+          eraser:'Composite.allBodies(world).find(body => body.label === "feed ore").position',
+          cannon:'cannons[0].position'
+        }[tool]);
+        if (tool === 'seesaw') {
+          const seesawCount = api.run('seesaws.length');
+          api.tap(x,y);
+          expect(api.run('seesaws.length')).toBe(seesawCount + 1);
+        } else {
+          api.tap(x,y);
+          expect(api.window.ChaosEngine.getState().objectCount).toBe(bodyCount + (tool === 'eraser' ? -1 : 1));
+        }
+        if (tool === 'cannon') expect(document.getElementById('cannon-feedback').textContent).toBe('CANNON FIRED!');
+      }
+      expect(api.window.ChaosEngine.getExampleProgress().finale).toBe(false);
+      expectDemoPresentation(api, false);
+      expectToolFeedback(api);
+      const restored = reloadMachine(api);
+      expect(restored.window.ChaosEngine.getExampleProgress().finale).toBe(false);
+      expectDemoPresentation(restored, false);
+      expect([...api.errors, ...restored.errors]).toEqual([]);
+    }
+  );
+
   it.each(rubeMachines)('completes %s five times through LOAD on desktop and phone', (id, name, stages) => {
     for (const size of machineSizes) {
       const api = gameHarness({}, size);
@@ -298,4 +426,25 @@ describe('Rube Goldberg example machines', () => {
       reloaded.window.close();
     }
   });
+});
+
+it('decays a portal cooldown only on unpaused 60 Hz wall ticks', () => {
+  const api = gameHarness();
+  api.run(`placePortal(100, 100); placePortal(700, 100);
+    const ball = spawnObject(100, 100);
+    tickSandbox(performance.now(), Matter.STEP_MS, 1, true);`);
+  const cooldown = () => api.run('portalCooldowns.values().next().value');
+  expect(cooldown()).toBe(30);
+  for (let frame = 0; frame < 3; frame++) {
+    api.run('tickSandbox(performance.now(), Matter.STEP_MS / 4, 0.2, false)');
+  }
+  expect(cooldown()).toBe(30);
+  api.run('tickSandbox(performance.now(), Matter.STEP_MS / 4, 0.2, true)');
+  expect(cooldown()).toBe(29);
+  api.click('btn-pause');
+  api.run('tickSandbox(performance.now(), Matter.STEP_MS, 1, true)');
+  expect(cooldown()).toBe(29);
+  api.click('btn-pause');
+  api.run('tickSandbox(performance.now(), Matter.STEP_MS, 1, true)');
+  expect(cooldown()).toBe(28);
 });

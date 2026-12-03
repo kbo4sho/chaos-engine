@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "version": "97dd3794807fb91f",
+  "version": "17c6823cd1f70326",
   "benchVersion": "9a4557e4cb48",
-  "bytes": 4472058,
+  "bytes": 4470307,
   "assets": [
     {
       "path": "engine/particles.js",
@@ -36,8 +36,8 @@
     },
     {
       "path": "index.html",
-      "size": 850166,
-      "hash": "ed2a9e011fbfab9ec1f171f8e899a8333c3d60a1a6bfd0d6c126cac49a10cf99"
+      "size": 848415,
+      "hash": "f8100fa91a07aa2f8d4369957704e14c8f903d2e415b256eb5a47276c69416e7"
     },
     {
       "path": "one-part-missing.html",

@@ -43,7 +43,6 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 ## Features
 
-- [Tripwire contact outputs](./tripwire-outputs.md) covers wiring native tools, actual crossing, and resumed connections.
 - [Save and load](./save-load.md) covers empty-slot save, overwrite confirm, reload, load confirm, lesson callbacks, and storage errors. **Default proof.**
 - [Example scenes](./example-scenes.md) covers six built-in LOAD menu examples, three coupled machines, their finales, and slot isolation.
 - [Example scenes on a phone](./example-scenes-mobile.md) covers iPhone, Pixel, and 390×664 tap loading and full machine runs.
