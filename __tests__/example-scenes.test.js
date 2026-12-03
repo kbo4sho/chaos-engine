@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import fs from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { installSandboxPhysics, releaseSandboxOnClose } from './helpers/rapier-sandbox.js';
 
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -272,6 +273,48 @@ function expectToolFeedback(api) {
 }
 
 describe('Rube Goldberg example machines', () => {
+  it('prefers an overlapping Orbital Bloom star-gate rail to the focus crystal when erasing', () => {
+    for (const size of machineSizes) {
+      const api = gameHarness({}, size);
+      loadMachine(api,'orbital-bloom');
+      const inspect = label => api.window.ChaosEngine.getExampleInspection(label).part;
+      const rail = inspect('west star gate');
+      const crystal = inspect('focus crystal');
+      const hits = api.run(`Matter.Query.point(Composite.allBodies(world),${JSON.stringify(rail)})
+        .map(body => [body.label,body.isSensor])`);
+      expect(hits).toContainEqual(['west star gate',false]);
+      expect(hits).toContainEqual(['focus crystal',true]);
+
+      api.window.document.querySelector('[data-tool="eraser"]').click();
+      api.tap(rail.x,rail.y);
+      expect(inspect('west star gate')).toBeNull();
+      expect(inspect('focus crystal')).toEqual(crystal);
+      expect(api.errors).toEqual([]);
+      api.window.close();
+    }
+  });
+
+  it('loads and finishes a PR #12 v2 Orbital Bloom save from Slot 2', () => {
+    const fixture = new URL('./fixtures/pr-12-orbital-bloom-v2.json.gz', import.meta.url);
+    const raw = gunzipSync(fs.readFileSync(fixture)).toString();
+    const api = gameHarness({'chaos-engine-save-2':raw},machineSizes[0]);
+    api.window.document.getElementById('save-slot').value = '2';
+    api.click('btn-load');
+    api.click('save-accept');
+    expect(api.feedback()).toBe('LOADED SLOT 2');
+    expect(api.run('exampleMachine.version')).toBe(2);
+    expect(api.run('canvas.width')).toBe(1200);
+    const restored = api.window.ChaosEngine.getExampleProgress();
+    expect(restored).toMatchObject({id:'orbital-bloom',active:'tripwire',elapsedMs:2817,finale:false});
+    expect(restored.milestones.map(stage => stage.id)).toEqual(['funnel','rail','portal','trampoline']);
+    const finished = advanceExample(api,180,10);
+    expect(finished.finale).toBe(true);
+    expect(finished.milestones.slice(4).map(stage => stage.id))
+      .toEqual(['tripwire','wheel','magnet','chute','ignition','fireworks']);
+    expect(api.window.localStorage.getItem('chaos-engine-save-2')).toBe(raw);
+    expect(api.errors).toEqual([]);
+  });
+
   it('returns the full sandbox HUD and controls at the finale and after reloading it', () => {
     const api = gameHarness({}, machineSizes[1]);
     loadMachine(api, 'cinder-foundry');
@@ -357,7 +400,11 @@ describe('Rube Goldberg example machines', () => {
         expect(progress.elapsedMs).toBeGreaterThanOrEqual(12000);
         expect(progress.elapsedMs).toBeLessThanOrEqual(25000);
         const assembly = api.window.ChaosEngine.getExampleTelemetry();
-        expect(assembly.total).toBeGreaterThanOrEqual(minimumBodies);
+        expect(assembly.total).toBeGreaterThanOrEqual(size.width > 600 ? 850 : minimumBodies);
+        if (size.width > 600) {
+          expect(assembly.dynamic).toBeGreaterThanOrEqual(650);
+          expect((assembly.bounds.maxX - assembly.bounds.minX) / assembly.viewportWidth).toBeGreaterThanOrEqual(0.85);
+        }
         expect(assembly.total).toBe(assembly.dynamic + assembly.static);
         const times = progress.milestones.map(stage => stage.ms);
         expect(times.every((ms, i) => i === 0 || ms > times[i - 1])).toBe(true);
@@ -422,7 +469,7 @@ describe('Rube Goldberg example machines', () => {
 
   it.each([
     ['cinder-foundry', 18, 'blast', 'pendingPhysicsActions.some(action => action.kind === "bomb")'],
-    ['orbital-bloom', 18, 'fireworks', 'rocketBodies.length === 5 && rocketBodies.every(rocket => Number.isFinite(rocket.fireworkFuseMs))'],
+    ['orbital-bloom', 18, 'fireworks', 'rocketBodies.length === (exampleMachine.phone ? 5 : 7) && rocketBodies.every(rocket => Number.isFinite(rocket.fireworkFuseMs))'],
     ['tidal-lock', 17, 'tide', 'hatches.length === 3 && hatches.every(entry => entry.body.hatchOpen)']
   ])('restores %s and its in-flight machinery after a page reload', (id, checkpoint, active, inFlight) => {
     for (const size of machineSizes) {

@@ -277,7 +277,7 @@ async function driveCoupledSaveLoad(page, originalSlot) {
     before.id === 'cinder-foundry' && before.milestones.some(stage => stage.id === 'row-3') && !before.finale &&
     JSON.stringify(before) === JSON.stringify(after) && loaded.host?.paused &&
     saved.feedback.includes('SAVED TO SLOT 2') && loaded.feedback.includes('LOADED SLOT 2') &&
-    parseSave(saved.storage['chaos-engine-save-2'])?.version === 1 &&
+    parseSave(saved.storage['chaos-engine-save-2'])?.version === 1 && slot2Bytes < 1_500_000 &&
     loaded.storage['chaos-engine-save-2'] === saved.storage['chaos-engine-save-2'] &&
     loaded.storage['chaos-engine-save-1'] === originalSlot,
   {before,after,paused:loaded.host?.paused,slot2Bytes,restoreMs,savedFeedback:saved.feedback,loadedFeedback:loaded.feedback});
@@ -369,7 +369,8 @@ async function measureExampleFrames(page, id) {
             window.__exampleFrames = {
               frames:intervals.length, totalMs, meanFps:1000 * intervals.length / totalMs,
               p5Fps:1000 / p95, minFps:1000 / worst, longestFrameMs:worst,
-              physicsToWall:progress.elapsedMs / totalMs
+              physicsToWall:progress.elapsedMs / totalMs,
+              particlePeak:window.ChaosEngine.getExampleTelemetry().particlePeak
             };
             return;
           }
@@ -411,6 +412,7 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
       objCount:Number(document.getElementById('obj-count').textContent),
       compactControls:document.getElementById('app').classList.contains('compact-example'),
       canvas:{width:canvas.width, height:canvas.height, displayWidth:rect.width, displayHeight:rect.height,
+        wrapWidth:canvas.parentElement.clientWidth,
         inView:rect.x >= 0 && rect.y >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1}
     };
   });
@@ -418,10 +420,21 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   const start = await probe();
   const startPresentation = await examplePresentation(page);
   await shot(page, `${key}-start.png`);
+  const machineWidthPx = ((start.assembly?.bounds.maxX ?? 0) - (start.assembly?.bounds.minX ?? 0)) *
+    start.canvas.displayWidth / start.canvas.width;
+  const canvasFill = machineWidthPx / start.canvas.displayWidth;
+  if (!tap) {
+    record(`widescreen-${key}`, canvasFill >= 0.85, {
+      bounds:start.assembly.bounds,machineWidthPx,canvasFill,playfieldFill:machineWidthPx/start.canvas.wrapWidth,
+      canvas:start.canvas
+    });
+  }
   record(`load-${key}`, title === `Load ${scene.name}?` &&
     start.feedback.includes(`LOADED ${scene.name.toUpperCase()}`) && start.objCount > 5 &&
     start.planet === scene.planet && start.progress?.id === scene.id && start.progress.milestones.length === 0 &&
-    start.canvas.inView && start.canvas.width === (tap ? 960 : 1440) && (start.assembly?.total ?? 0) >= scene.minimumBodies && startPresentation.loadToastHidden &&
+    start.canvas.inView && start.canvas.width === (tap ? 960 : 1920) &&
+    (start.assembly?.total ?? 0) >= (tap ? scene.minimumBodies : 850) &&
+    (tap || start.assembly.dynamic >= 650) && startPresentation.loadToastHidden &&
     (prefix !== '390x664-' || (start.compactControls && start.canvas.displayWidth >= 300 &&
       !startPresentation.toolbarVisible && !startPresentation.chaosVisible)),
   {title, ...start, presentation:startPresentation});
@@ -546,6 +559,28 @@ async function driveExamplePartRemoval(page, KnownDevices) {
       record(key,!after.part && !stalled.progress.finale && stalled.progress.elapsedMs >= 25000 &&
         downstream.every(stage => !stalled.reached.includes(stage)),{part,point,after,stalled,downstream});
     }
+    await page.goto(url,{waitUntil:'networkidle0'});
+    await page.select('#save-slot','example:orbital-bloom');
+    await page.waitForSelector('#save-confirm[open]');
+    await press(page,'#save-accept');
+    if (mobile) await press(page,'#toggle-toolbar');
+    await press(page,'[data-tool="eraser"]');
+    const observeOverlap = () => page.evaluate(() => ({
+      rail:ChaosEngine.getExampleInspection('west star gate')?.part,
+      sensor:ChaosEngine.getExampleInspection('focus crystal')?.part
+    }));
+    const before = await observeOverlap();
+    const tapPoint = await page.evaluate(({x,y}) => {
+      const canvas = document.getElementById('game');
+      const rect = canvas.getBoundingClientRect();
+      return {x:rect.left+x*rect.width/canvas.width,y:rect.top+y*rect.height/canvas.height};
+    },before.rail);
+    if (mobile) await page.touchscreen.tap(tapPoint.x,tapPoint.y);
+    else await page.mouse.click(tapPoint.x,tapPoint.y);
+    const after = await observeOverlap();
+    await shot(page,`${layout}-orbital-bloom-overlap-eraser.png`);
+    record(`${layout}-orbital-bloom-erase-rail-preserves-sensor`, Boolean(before.rail && before.sensor) &&
+      after.rail === null && JSON.stringify(after.sensor) === JSON.stringify(before.sensor),{before,tapPoint,after});
   }
   await page.goto(url,{waitUntil:'networkidle0'});
   await page.select('#save-slot','example:cinder-foundry');
@@ -585,7 +620,7 @@ async function driveExamplePerformance(page, KnownDevices) {
       }));
       record(`timing-${profile}-${scene.id}`,detail.progress?.finale &&
         detail.progress.elapsedMs >= 12000 && detail.progress.elapsedMs <= 25000 &&
-        detail.fps?.physicsToWall >= 0.8 && detail.fps.physicsToWall <= 1.15,detail);
+        detail.fps?.meanFps >= 55 && detail.fps.physicsToWall >= 0.8 && detail.fps.physicsToWall <= 1.15,detail);
     }
   }
   result.passed = result.failures.length === 0;

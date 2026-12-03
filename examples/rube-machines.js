@@ -1,10 +1,9 @@
 // Built-in machines are authored sandbox assemblies. The ledger below reads
 // contacts, tool state and body positions, and never runs a tool or moves a body.
 (() => {
-  const DESKTOP = Object.freeze({width:1500, height:1120});
-  const WORKSHOP = Object.freeze({width:1440, height:1260});
-  const COMPACT_WORKSHOP = Object.freeze({width:960, height:1260});
-  const PHONE = Object.freeze({width:960, height:1310});
+  const WIDE_WORKSHOP = Object.freeze({width:1920, height:920});
+  const V4_DESKTOP = Object.freeze({width:1440, height:1260});
+  const PHONE_WORKSHOP = Object.freeze({width:960, height:1260});
   const LEGACY_DESKTOP = Object.freeze({width:1200, height:580});
   const LEGACY_PHONE = Object.freeze({width:620, height:794});
   const TAU = 2 * Math.PI;
@@ -64,18 +63,6 @@
     return {x,y,test,body,limit,extra,reached:false};
   }
 
-  // Version 3 saves carry their complete assembly. Only their receipt labels are needed here.
-  const legacyMegaReceipts = [
-    ['split','Open both hoppers'],
-    ['west-shower','West avalanche'], ['east-shower','East avalanche'],
-    ['west-upper','West upper tier'], ['east-upper','East upper tier'],
-    ['west-lower','West lower tier'], ['east-lower','East lower tier'],
-    ['merge','Two-key interlock'], ['dispatch','Dispatch hatch']
-  ];
-
-  const priorMegaStages = Object.fromEntries(Object.entries(machines).map(([id,design]) =>
-    [id, legacyMegaReceipts.concat(design.stages)]));
-
   const bespokeStages = {
     "cinder-foundry": [
       ["press", "Press stroke"], ["billet", "Freight billet"], ["lift", "Freight elevator"], ["top", "Upper limit shoe"],
@@ -101,7 +88,7 @@
   };
 
   function stageList(id, version) {
-    return version === 2 ? machines[id].stages : version === 3 ? priorMegaStages[id] : bespokeStages[id];
+    return version === 2 ? machines[id].stages : bespokeStages[id];
   }
 
   function compactDomino(a, d, x, floor, height, index,dir) {
@@ -116,127 +103,201 @@
   }
 
   function cinderFoundry(a, d, width) {
-    const x = value => value + (width - 960) / 2;
-    const beam = (name, x1, y1, x2, y2, thick, friction) =>
-      rail(a,d,name,x(x1),y1,x(x2),y2,thick,friction);
-    const ore = (name, px, y, radius, density) => marble(a,d,name,x(px),y,radius,density);
-    const piston = a.piston(x(112),203,-1,62);
+    const wide = width === WIDE_WORKSHOP.width;
+    const beam = (name, x1, y1, x2, y2, thick, friction) => rail(a,d,name,x1,y1,x2,y2,thick,friction);
+    const ore = (name, px, y, radius, density) => marble(a,d,name,px,y,radius,density);
+    const piston = a.piston(112,203,-1,62);
     const billet = ore('freight billet',111,94,16,0.006);
     a.switch(piston.body,{kind:'piston',tool:piston},billet);
     beam('feed column',77,132,77,246,11);
     beam('press runway',82,233,380,325,12);
-    const lift = a.elevator(x(423),338,207);
+    const lift = a.elevator(423,338,207);
     a.switch(lift.body,{kind:'elevator',tool:lift},billet);
     beam('freight backstop',470,184,470,351,9);
-    const strikingPlate = a.receiver('overhead pressure shoe',x(430),181,100,12);
-    const ram = a.piston(x(508),207,1,61);
+    const strikingPlate = a.receiver('overhead pressure shoe',430,181,100,12);
+    const ram = a.piston(508,207,1,61);
     a.switch(strikingPlate,{kind:'piston',tool:ram},billet);
-    const hammer = a.wrecking(x(576),97,x(576),214);
+    const hammer = a.wrecking(576,97,576,214);
     hammer.label = 'wrecking hammer';
     const ingot = ore('hammer striker',628,214,16,0.0032);
     beam('hammer toe',613,234,641,234,8);
 
-    const west = a.seesaw(x(690),281);
+    const west = a.seesaw(690,281);
     beam('tilt bearing',622,300,655,300,9);
     beam('tilt bearing',725,300,758,300,9);
-    const east = a.belt(x(754),350,288,1,0,21);
+    const east = a.belt(754,350,288,1,0,21);
     beam('tip deck catch',559,325,623,349,9);
     beam('tip deck hood',568,247,568,335,10);
-    const bus = a.receiver('belt terminal pressure plate',x(796),324,20,45);
-    const upperPunch = a.cannon(x(924),426,-1);
-    const lowerPunch = a.cannon(x(924),650,-1);
+    const bus = a.receiver('belt terminal pressure plate',796,324,20,45);
+    const upperPunch = a.cannon(wide ? 1834 : 924,wide ? 334 : 426,-1);
+    const lowerPunch = a.cannon(wide ? 1834 : 924,wide ? 558 : 650,-1);
     beam('ore recovery wall',952,331,952,495,12);
     beam('ore recovery basin',878,495,952,495,12);
     a.switch(bus,{kind:'cannon',body:upperPunch,twin:lowerPunch},ingot);
+    const gantryX = px => px + (wide ? 910 : 0);
+    const gantryY = py => py - (wide ? 92 : 0);
+    const gantry = (name,x1,y1,x2,y2,thick,friction) =>
+      rail(a,d,name,gantryX(x1),gantryY(y1),gantryX(x2),gantryY(y2),thick,friction);
+    const westEnd = 573;
+    const tiles = 25;
     const turns = [];
     let first;
     for (let row = 0; row < 4; row++) {
       const floor = 422 + row * 112;
       const dir = row % 2 ? 1 : -1;
-      const start = dir > 0 ? 573 : 813;
-      const end = dir > 0 ? 813 : 573;
-      const deck = beam('gantry deck',557,floor,829,floor,9,0.84);
-      for (let i = 0; i < 25; i++) {
-        const tile = compactDomino(a,d,x(start + dir * (i * 10)),floor,i === 0 && row % 2 === 0 ? 44 : 30,i,dir);
+      const start = dir > 0 ? westEnd : 813;
+      const end = dir > 0 ? 813 : westEnd;
+      const deck = gantry('gantry deck',westEnd-16,floor,829,floor,9,0.84);
+      for (let i = 0; i < tiles; i++) {
+        const tile = compactDomino(a,d,gantryX(start + dir * (i * 10)),gantryY(floor),i === 0 && row % 2 === 0 ? 44 : 30,i,dir);
         if (i === 0 && row === 0) first = tile;
-        if (i === 24 && row === 1) tile.collisionFilter.category = 0x1000;
+        if (i === tiles-1 && row === 1) tile.collisionFilter.category = 0x1000;
       }
-      const ball = ore('gantry turn ' + (row+1),end + dir*15,floor-13,9,0.0028);
+      const ball = marble(a,d,'gantry turn ' + (row+1),gantryX(end + dir*15),gantryY(floor-13),9,0.0028);
       turns.push(ball);
       if (row % 2 === 0) {
-        beam('gantry turnaround',end+dir*69,floor+29,end+dir*22,floor+84,10);
-        beam('gantry heel',end+dir*69,floor-11,end+dir*69,floor+38,10);
-        const transfer = a.belt(x(end+dir*28),floor+97,42,-dir,0,3.4);
+        gantry('gantry turnaround',end+dir*69,floor+29,end+dir*22,floor+84,10);
+        gantry('gantry heel',end+dir*69,floor-11,end+dir*69,floor+38,10);
+        const transfer = a.belt(gantryX(end+dir*28),gantryY(floor+97),42,-dir,0,3.4);
         transfer.conveyorCargo = ball.label;
       }
       if (row === 1) {
         ball.collisionFilter.category = ball.collisionFilter.mask = deck.collisionFilter.category = 0x1000;
-        const runner = beam('upper return runner',816,555,916,646,11);
-        const outside = beam('upper return shaft',955,597,955,803,9);
-        const inside = beam('upper return shaft',900,655,900,776,8);
+        const runner = gantry('upper return runner',816,555,916,646,11);
+        const outside = gantry('upper return shaft',955,597,955,803,9);
+        const inside = gantry('upper return shaft',900,655,900,776,8);
         for (const guide of [runner,outside,inside]) guide.collisionFilter.mask = guide.collisionFilter.category = 0x1000;
       }
     }
 
-    const hopper = a.hatch(x(771),888,false,1,167);
+    if (wide) {
+      // The same billet crosses a second pressure plate and launches the
+      // adjacent switchback; it uses its own collision lane.
+      const galleryLane = 0x4000;
+      const galleryX = px => gantryX(px) - 432;
+      const galleryRail = (name,x1,y1,x2,y2,thick,friction) => {
+        const body = rail(a,d,name,galleryX(x1),gantryY(y1),galleryX(x2),gantryY(y2),thick,friction);
+        body.collisionFilter.category = body.collisionFilter.mask = galleryLane;
+        return body;
+      };
+      const plate = a.receiver('gallery pressure plate',818,324,20,45);
+      const upper = a.cannon(galleryX(924),gantryY(426),-1);
+      const lower = a.cannon(galleryX(924),gantryY(650),-1);
+      for (const gun of [upper,lower]) gun.projectileFilter = {category:galleryLane,mask:galleryLane};
+      a.switch(plate,{kind:'cannon',body:upper,twin:lower},ingot);
+      for (let row = 0; row < 4; row++) {
+        const floor = 422 + row * 112;
+        const dir = row % 2 ? 1 : -1;
+        const start = dir > 0 ? 573 : 813;
+        galleryRail('gallery deck',549,floor,841,floor,9,0.84);
+        for (let i = 0; i < 25; i++) {
+          const tile = compactDomino(a,d,galleryX(start+dir*i*10),gantryY(floor),i === 0 && dir < 0 ? 44 : 30,i,dir);
+          tile.collisionFilter.category = tile.collisionFilter.mask = galleryLane;
+        }
+        if (dir < 0) {
+          const ball = marble(a,d,'gallery turn',galleryX(558),gantryY(floor-13),9,0.0028);
+          ball.collisionFilter.category = ball.collisionFilter.mask = galleryLane;
+          galleryRail('gallery turnaround',504,floor+29,551,floor+84,10);
+          galleryRail('gallery heel',504,floor-11,504,floor+38,10);
+          const transfer = a.belt(galleryX(545),gantryY(floor+97),42,1,0,3.4);
+          transfer.collisionFilter.category = transfer.collisionFilter.mask = galleryLane;
+          transfer.conveyorCargo = ball.label;
+        }
+      }
+      galleryRail('gallery catch',505,828,927,828,12,0.65);
+    }
+
+    const furnaceX = px => px + (wide ? 222 : 0);
+    const furnaceY = py => py - (wide ? 350 : 0);
+    const furnace = (name,x1,y1,x2,y2,thick,friction) =>
+      rail(a,d,name,furnaceX(x1),furnaceY(y1),furnaceX(x2),furnaceY(y2),thick,friction);
+    const hopper = a.hatch(furnaceX(771),furnaceY(888),false,1,167);
     hopper.label = 'smelter hopper door';
-    beam('smelter chamber',683,769,683,892,12);
-    beam('smelter chamber',859,785,859,892,12);
-    const hatchWire = a.tripwire(x(803),778,x(955),778,1,{kind:'hatch',bodies:[hopper],cargo:['gantry turn 2','gantry turn 4'],quorum:2});
-    const tray = beam('upper return pocket',809,811,955,811,11);
+    furnace('smelter chamber',683,wide ? 728 : 769,683,892,12);
+    furnace('smelter chamber',859,wide ? 728 : 785,859,892,12);
+    const hatchWire = a.tripwire(gantryX(803),gantryY(778),gantryX(955),gantryY(778),1,
+      {kind:'hatch',bodies:[hopper],cargo:['gantry turn 2','gantry turn 4'],quorum:2});
+    const tray = gantry('upper return pocket',809,811,955,811,11);
     tray.collisionFilter.category = tray.collisionFilter.mask = 0x1000;
     const light = {...d,light:'#ff975d'};
-    for (let row = 0; row < 11; row++) {
+    for (let row = 0; row < (wide ? 21 : 11); row++) {
       for (let col = 0; col < 16; col++) {
         const label = col < 8 ? 'west molten shot' : 'east molten shot';
         const px = 696 + col*9.4 + (col >= 8 ? 12 : 0);
-        marble(a,(row+col)%3 ? light : d,label,x(px+row%2),876-row*9.5,4.4,0.004);
+        marble(a,(row+col)%3 ? light : d,label,furnaceX(px+row%2),furnaceY(876-row*(wide ? 6.9 : 9.5)),wide ? 3.25 : 4.4,0.004);
       }
     }
-    beam('smelter divider',771,778,771,916,7);
-    beam('forge dividing ridge',746,965,773,938,9);
-    beam('forge dividing ridge',773,938,800,965,9);
-    const leftBaffle = beam('west forge baffle',619,956,756,1046,10);
-    const rightBaffle = beam('east forge baffle',912,948,791,1066,10);
-    beam('west pour chute',640,1030,694,1092,10);
-    beam('east pour chute',900,1034,856,1095,10);
-    beam('pour cup wall',642,1071,650,1146,9);
-    beam('pour cup wall',881,1084,881,1146,9);
-    beam('pour cup floor',647,1146,882,1146,12);
-    const receiver = a.receiver('pour collector',x(766),1094,274,57);
-    const cannonA = a.cannon(x(695),1135,-1);
-    const cannonB = a.cannon(x(889),1211,-1);
+    furnace('smelter divider',771,wide ? 729 : 778,771,916,7);
+    furnace('forge dividing ridge',746,965,773,938,9);
+    furnace('forge dividing ridge',773,938,800,965,9);
+    if (wide) {
+      // Steel trusses carry the elevated zigzag run and close each end bay.
+      for (let bay = 0; bay < 6; bay++) {
+        const x0 = 1175 + bay * 115;
+        for (let tier = 0; tier < 4; tier++) {
+          const y0 = 346 + tier * 112;
+          rail(a,d,'gallery brace',x0,y0,x0+56,y0+24,5).collisionFilter.mask = 0;
+          rail(a,d,'gallery brace',x0+56,y0+24,x0+112,y0,5).collisionFilter.mask = 0;
+        }
+      }
+    }
+    const leftBaffle = furnace('west forge baffle',619,956,756,1046,10);
+    const rightBaffle = furnace('east forge baffle',912,948,791,1066,10);
+    furnace('west pour chute',640,1030,694,1092,10);
+    furnace('east pour chute',900,1034,856,1095,10);
+    furnace('pour cup wall',642,1071,650,1146,9);
+    furnace('pour cup wall',881,1084,881,1146,9);
+    furnace('pour cup floor',647,1146,882,1146,12);
+    const receiver = a.receiver('pour collector',furnaceX(766),furnaceY(1094),274,57);
+    const cannonA = a.cannon(furnaceX(695),furnaceY(1135),-1);
+    const cannonB = a.cannon(furnaceX(889),furnaceY(1211),-1);
     const firingLane = 0x2000;
     for (const gun of [cannonA,cannonB]) gun.projectileFilter = {category:firingLane,mask:firingLane};
     a.switch(receiver,{kind:'cannon',body:cannonA,twin:cannonB,minimumEach:6},['west molten shot','east molten shot'],24);
     const charges = [];
     // The two shot lanes meet at opposite ends of the same fuse train.
     for (let i = 0; i < 12; i++) {
-      const charge = a.bomb(x(211+i*35),1127 + (i%2)*32,360 + 21*i);
+      const charge = a.bomb(furnaceX(211+i*35),furnaceY(1127 + (i%2)*32),360 + 21*i);
       charges.push(charge);
     }
-    const shotA = a.receiver('upper proof plate',x(537),1061,16,112);
-    const shotB = a.receiver('lower proof plate',x(587),1160,20,110);
+    const shotA = a.receiver('upper proof plate',furnaceX(537),furnaceY(1061),16,112);
+    const shotB = a.receiver('lower proof plate',furnaceX(587),furnaceY(1160),20,110);
     for (const plate of [shotA,shotB]) plate.collisionFilter.category = plate.collisionFilter.mask = firingLane;
-    const bunker = beam('firing lane foundation',20,1249,942,1249,12);
+    const bunker = furnace('firing lane foundation',20,1249,942,1249,12);
     bunker.collisionFilter.category = bunker.collisionFilter.mask = firingLane;
-    const backstop = beam('firing lane backstop',31,875,31,1260,12);
+    const backstop = furnace('firing lane backstop',31,875,31,1260,12);
     backstop.collisionFilter.category = backstop.collisionFilter.mask = firingLane;
     a.switch(shotA,{kind:'bomb',body:charges[9]},cannonA);
     a.switch(shotB,{kind:'bomb',body:charges[11]},cannonB);
-    beam('furnace foundation',145,1121,626,1121,14,0.8);
+    furnace('furnace foundation',145,1121,626,1121,14,0.8);
     const tower = [];
-    const courses = [7,9,10,11,12,8,13,13,8,12,11,10,9,7];
-    for (let col = 0; col < courses.length; col++) {
-      for (let row = 0; row < courses[col]; row++) {
-        const gap = col < 5 ? -24 : col > 8 ? 24 : 0;
-        const px = x(256 + col*20 + gap);
-        const py = 1106 - row*16;
-        const brick = a.add(a.Bodies.rectangle(px,py,18.9,15.8,{
-          density:0.0014,friction:0.75,restitution:0.04,label:'furnace brick',
-          render:{type:'jenga',color:(row+col)%3 ? '#c16c4f' : '#f8b783'}
-        }));
-        tower.push({body:brick,x:px,y:py});
+    const brickAt = (px,py,course) => {
+      const x = furnaceX(px), y = furnaceY(py);
+      const body = a.add(a.Bodies.rectangle(x,y,18.9,15.8,{
+        density:0.0014,friction:0.75,restitution:0.04,label:'furnace brick',
+        render:{type:'jenga',color:course % 3 ? '#c16c4f' : '#f8b783'}
+      }));
+      tower.push({body,x,y});
+    };
+    if (wide) {
+      // Staggered courses tie the masonry together until the charges fire.
+      for (let bay = 0; bay < 3; bay++) {
+        const center = 224 + bay*148;
+        for (let row = 0; row < (bay === 1 ? 17 : 15); row++) {
+          const columns = row < 7 ? 6 : row < 12 ? 5 : 3;
+          const stagger = (row % 2 ? 5 : -5) + (columns % 2 ? 5 : 0);
+          for (let col = 0; col < columns; col++) {
+            brickAt(center+(col-(columns-1)/2)*20+stagger,1106-row*16,row+col+bay);
+          }
+        }
+      }
+    } else {
+      const courses = [7,9,10,11,12,8,13,13,8,12,11,10,9,7];
+      for (let col = 0; col < courses.length; col++) {
+        for (let row = 0; row < courses[col]; row++) {
+          const gap = col < 5 ? -24 : col > 8 ? 24 : 0;
+          brickAt(256+col*20+gap,1106-row*16,row+col);
+        }
       }
     }
     // Refractory courses retain the loose blast debris in the furnace basin.
@@ -245,40 +306,42 @@
         for (let col = 0; col < 10-row; col++) {
           const px = side ? 631 + col*7.6 : 147 - col*7.6;
           const py = 1220 - row*12;
-          beam('refractory apron',px-3.6,py,px+3.6,py,11);
+          furnace('refractory apron',px-3.6,py,px+3.6,py,11);
         }
       }
     }
-    const M = (px,y,...rest) => marker(x(px),y,...rest);
+    const M = (px,y,...rest) => marker(px,y,...rest);
+    const G = (px,y,...rest) => marker(gantryX(px),gantryY(y),...rest);
+    const F = (px,y,...rest) => marker(furnaceX(px),furnaceY(y),...rest);
     return [
-      M(110,188,'fired',piston.body),M(287,252,'x>',billet,x(275)),M(422,338,'fired',lift.body),
+      M(110,188,'fired',piston.body),M(287,252,'x>',billet,275),M(422,338,'fired',lift.body),
       M(430,182,'fired',strikingPlate),M(576,198,'contact',hammer,ingot),
       M(696,290,'contact',ingot,west),M(829,331,'contact',ingot,east),
-      M(813,388,'angle>',first,0.3),
-      M(573,398,'y>',turns[0],442),M(573,622,'y>',turns[2],666),
-      M(813,510,'y>',turns[1],574),M(813,735,'y>',turns[3],778),
-      M(771,888,'wire',hatchWire),M(642,986,'mass-contact',leftBaffle,'west molten shot',16),
-      M(877,990,'mass-contact',rightBaffle,'east molten shot',16),
-      M(776,1140,'fired',receiver),M(537,1061,'fired',shotA),M(587,1124,'fired',shotB),
-      M(390,1006,'collapse',charges,65,tower)
+      G(813,388,'angle>',first,0.3),
+      G(westEnd,398,'y>',turns[0],gantryY(442)),G(westEnd,622,'y>',turns[2],gantryY(666)),
+      G(813,510,'y>',turns[1],gantryY(574)),G(813,735,'y>',turns[3],gantryY(778)),
+      F(771,888,'wire',hatchWire),F(642,986,'mass-contact',leftBaffle,'west molten shot',16),
+      F(877,990,'mass-contact',rightBaffle,'east molten shot',16),
+      F(776,1140,'fired',receiver),F(537,1061,'fired',shotA),F(587,1124,'fired',shotB),
+      F(390,1006,'collapse',charges,65,tower)
     ];
   }
 
   function orbitalBloom(a,d,width) {
-    const x = value => value + (width-960)/2;
-    const guide = (name,x1,y1,x2,y2,thick=9) => rail(a,d,name,x(x1),y1,x(x2),y2,thick);
-    const fan = a.fan(x(155),365,185,0.0048);
-    const probe = marble(a,d,'guide star',x(152),319,11,0.0045);
-    const lens = a.receiver('updraft crown',x(156),220,96,14);
+    const wide = width === WIDE_WORKSHOP.width;
+    const guide = (name,x1,y1,x2,y2,thick=9) => rail(a,d,name,x1,y1,x2,y2,thick);
+    const fan = a.fan(155,365,185,0.0048);
+    const probe = marble(a,d,'guide star',152,319,11,0.0045);
+    const lens = a.receiver('updraft crown',156,220,96,14);
     guide('updraft wall',101,204,101,356);
     guide('updraft wall',210,204,210,347);
-    const cat = a.catapult(x(220),331,1);
+    const cat = a.catapult(220,331,1);
     a.switch(lens,{kind:'catapult',tool:cat},probe);
     cat.body.collisionFilter.mask = 0xf7ff;
     const payload = [];
     for (let row=0; row<4; row++) {
       for (let col=0; col<7; col++) {
-        const probe = marble(a,d,'launch star',x(274+col*9),306-row*9,4.2,0.0035);
+        const probe = marble(a,d,'launch star',274+col*9,306-row*9,4.2,0.0035);
         probe.collisionFilter.category = 0x0400;
         probe.collisionFilter.mask = 0xf7ff;
         probe.examplePortals = new Set();
@@ -287,36 +350,44 @@
     }
     guide('launch cradle',263,312,337,312,7);
     guide('launch cradle',338,282,338,320,8);
-    const [,lensOut] = a.portalPair(x(388),224,x(716),124,44,'A');
-    const [,mirrorOut] = a.portalPair(x(801),129,x(742),337,45,'B');
-    const [,prismOut] = a.portalPair(x(847),451,x(489),419,53,'C');
+    const [,lensOut] = a.portalPair(388,224,716,124,44,'A');
+    const [,mirrorOut] = a.portalPair(801,129,742,337,45,'B');
+    const [,prismOut] = a.portalPair(847,451,489,419,53,'C');
     guide('spectrometer hood',704,90,881,98);
     guide('spectrometer rim',879,96,877,217);
-    const attractor = a.magnet(x(902),455,true,'launch star');
-    const repeller = a.magnet(x(689),322,false,'launch star');
+    const attractor = a.magnet(902,455,true,'launch star');
+    const repeller = a.magnet(689,322,false,'launch star');
     for (const magnet of [attractor,repeller]) magnet.collisionFilter.mask = 0xf7ff;
     guide('field guard',922,307,922,538).collisionFilter.mask = 0xf7ff;
     guide('field exit',882,463,795,545).collisionFilter.mask = 0xf7ff;
-    const spring = a.trampoline(x(492),508,162);
-    const crown = a.receiver('array crown',x(488),459,164,19);
+    const spring = a.trampoline(492,508,162);
+    const crown = a.receiver('array crown',488,459,164,19);
     const left = {...d,light:'#efbfff'};
     const right = {...d,light:'#a3dcff'};
 
     // Unloaded flywheels wait until the observatory receives its alignment pulse.
-    const leftDeck = a.belt(x(316),408,112,-1,0,0);
-    const rightDeck = a.belt(x(648),408,112,1,0,0);
+    const deckY = wide ? 362 : 408;
+    const leftDeck = a.belt(wide ? 1030 : 316,deckY,wide ? 178 : 112,-1,0,0);
+    const rightDeck = a.belt(wide ? 1470 : 648,deckY,wide ? 178 : 112,1,0,0);
     a.switch(crown,{kind:'belt',body:leftDeck,twin:rightDeck,strength:0.24,via:prismOut,ascending:true},'launch star',2);
     guide('alignment collimator',395,263,395,495,8);
     guide('alignment collimator',578,262,578,495,8);
     const starWings = [[],[]];
     for (let wing=0; wing<2; wing++) {
-      const tint = wing ? right : left, inner = wing ? 598 : 366;
+      const tint = wing ? right : left;
+      const inner = wide ? (wing ? 1393 : 1107) : (wing ? 598 : 366);
       const direction = wing ? 1 : -1;
-      guide('star reservoir headwall',inner-direction*9,329,inner-direction*9,404,8);
-      guide('spill reflector',inner+direction*176,473,inner+direction*125,527,10);
-      for (let row=0; row<8; row++) {
-        for (let col=0; col<11; col++) {
-          const star = marble(a,(row+col)%3 ? tint : d,'galaxy star '+wing,x(inner+direction*col*8.8),397-row*8.7,4.05,0.0033);
+      guide('star reservoir headwall',inner-direction*9,deckY-(wide ? 146 : 79),
+        inner-direction*9,deckY-4,8);
+      if (wide) {
+        const outer = inner+direction*256;
+        guide('spill reflector',outer,deckY+57,outer-direction*70,deckY+145,11);
+      } else {
+        guide('spill reflector',inner+direction*176,473,inner+direction*125,527,10);
+      }
+      for (let row=0; row<(wide ? 16 : 8); row++) {
+        for (let col=0; col<(wide ? 19 : 11); col++) {
+          const star = marble(a,(row+col)%3 ? tint : d,'galaxy star '+wing,inner+direction*col*8.8,deckY-11-row*8.7,4.05,0.0033);
           starWings[wing].push(star);
           star.collisionFilter.category = 0x0800;
           star.collisionFilter.mask = 0xfbff;
@@ -326,95 +397,117 @@
 
     const wheels = [];
     for (let tier=0; tier<4; tier++) {
-      const spacing = tier % 2 ? 78 : 86;
-      const count = tier % 2 ? 9 : 10;
+      const spacing = wide ? 69 : tier % 2 ? 78 : 86;
+      const count = wide ? 16 + tier % 2 : tier % 2 ? 9 : 10;
       for (let i=0; i<count; i++) {
-        const px = 480 + (i-(count-1)/2)*spacing;
-        const py = 620+tier*116-Math.abs(i-(count-1)/2)* (tier < 2 ? 19 : -3);
+        const middle = i-(count-1)/2;
+        const px = (wide ? 1250 : 480) + middle*spacing;
+        const py = wide ? 460+tier*71-Math.abs(middle)*(tier < 2 ? 7 : -2)
+          : 620+tier*116-Math.abs(middle)*(tier < 2 ? 19 : -3);
         const tint = i < (count-1)/2 ? '#d797fc' : i > (count-1)/2 ? '#93cfff' : '#f1ddff';
-        wheels.push(a.pinwheel(x(px),py,tier === 3 ? 0.47 : 0.60,tint));
+        wheels.push(a.pinwheel(px,py,tier === 3 ? 0.47 : 0.60,tint));
       }
     }
-    guide('galaxy outer ring',90,524,43,758,12);
-    guide('galaxy outer ring',870,524,917,758,12);
-    guide('galaxy outer ring',43,758,38,992,11);
-    guide('galaxy outer ring',917,758,922,992,11);
-    const west = guide('west star gate',12,936,416,1109,14);
-    const east = guide('east star gate',948,936,544,1109,14);
-    guide('focus floor',373,1195,588,1195,13);
-    guide('left focus wall',374,1088,374,1195,9);
-    guide('right focus wall',587,1088,587,1195,9);
-    const focus = a.receiver('focus crystal',x(480),1038,780,142);
-    const fireworks = [];
-    for (let i=0; i<4; i++) {
-      const bx = x(i<2 ? 142 + i*180 : 638 + (i-2)*180);
-      const y = i===0 || i===3 ? 1184 : 1216;
-      guide('aurora launcher sill',bx-x(0)-77,y+30,bx-x(0)+77,y+30,14);
-      fireworks.push(...a.fireworkRack(bx,y));
+    let west, east, focus;
+    if (wide) {
+      guide('galaxy outer ring',760,515,650,698,12);
+      guide('galaxy outer ring',1740,476,1855,700,12);
+      west = guide('west star gate',650,698,1166,832,14);
+      east = guide('east star gate',1855,700,1342,833,14);
+      guide('focus floor',1134,893,1372,893,13);
+      guide('left focus wall',1134,824,1134,893,9);
+      guide('right focus wall',1372,824,1372,893,9);
+      focus = a.receiver('focus crystal',1252,779,1080,155);
+    } else {
+      guide('galaxy outer ring',90,524,43,758,12);
+      guide('galaxy outer ring',870,524,917,758,12);
+      guide('galaxy outer ring',43,758,38,992,11);
+      guide('galaxy outer ring',917,758,922,992,11);
+      west = guide('west star gate',12,936,416,1109,14);
+      east = guide('east star gate',948,936,544,1109,14);
+      guide('focus floor',373,1195,588,1195,13);
+      guide('left focus wall',374,1088,374,1195,9);
+      guide('right focus wall',587,1088,587,1195,9);
+      focus = a.receiver('focus crystal',480,1038,780,142);
     }
-    a.switch(focus,{kind:'fireworks',shots:fireworks,spacing:2100,waveHold:850,minimumEach:4},['galaxy star 0','galaxy star 1'],24);
+    const fireworks = [];
+    const rackX = wide ? [168,451,956,1620] : [142,322,638,818];
+    const rackY = wide ? [675,817,876,875] : [1184,1216,1216,1184];
+    const rackSize = wide ? 7 : 5;
+    for (let i=0; i<4; i++) {
+      const bx = rackX[i], y = rackY[i], halfWidth = wide ? 112 : 77;
+      guide('aurora launcher sill',bx-halfWidth,y+30,bx+halfWidth,y+30,14);
+      fireworks.push(...a.fireworkRack(bx,y,rackSize));
+    }
+    a.switch(focus,{kind:'fireworks',shots:fireworks,spacing:2100,waveHold:850,minimumEach:4,
+      ...(wide ? {rackSize} : {})},['galaxy star 0','galaxy star 1'],24);
     // The two crescent retaining rims use small replaceable glass segments.
     for (let sector=0; sector<2; sector++) {
       for (let i=0;i<110;i++) {
         const theta = i*0.011 + 0.28;
-        const px = (sector ? 929 : 31) + (sector ? -1 : 1)*(1-Math.cos(theta))*172;
-        const py = 552+i*4.1;
-        const next = (sector ? 929 : 31) + (sector ? -1 : 1)*(1-Math.cos(theta+0.011))*172;
-        guide('observatory glazing',px,py,next,py+4.1,4.3).collisionFilter.mask = 0xf7ff;
+        const origin = wide ? (sector ? 1891 : 49) : (sector ? 929 : 31);
+        const arc = (sector ? -1 : 1)*(wide ? 175 : 172);
+        const px = origin + (1-Math.cos(theta))*arc;
+        const step = wide ? 5.65 : 4.1;
+        const py = (wide ? 186 : 552)+i*step;
+        const next = origin + (1-Math.cos(theta+0.011))*arc;
+        guide('observatory glazing',px,py,next,py+step,wide ? 6 : 4.3).collisionFilter.mask = 0xf7ff;
       }
     }
 
-    const M = (px,y,...rest) => marker(x(px),y,...rest);
+    const M = (px,y,...rest) => marker(px,y,...rest);
     return [
       M(155,292,'y<',probe,295),M(156,220,'fired',lens),M(388,224,'portal-count',payload,lensOut,2),
       M(801,129,'portal-count',payload,mirrorOut,2),M(736,366,'near',payload,repeller,132),
       M(855,369,'near',payload,attractor,125),M(847,451,'portal-count',payload,prismOut,2),
       M(492,508,'mass-contact',spring,'launch star',2),M(488,459,'fired',crown),
-      M(267,518,'fall-count',starWings[0],520,20),
-      M(700,518,'fall-count',starWings[1],520,20),
-      M(486,774,'spin',wheels,9),M(375,1012,'mass-contact',west,'galaxy star 0',8),
-      M(584,1012,'mass-contact',east,'galaxy star 1',8),M(480,1038,'fired',focus),
-      M(142,1184,'bursts',fireworks.slice(0,5),5),M(322,1216,'bursts',fireworks.slice(0,10),10),
-      M(638,1216,'bursts',fireworks.slice(0,15),15),M(818,1184,'bursts',fireworks,20)
+      M(wide ? 925 : 267,wide ? 462 : 518,'fall-count',starWings[0],wide ? 464 : 520,20),
+      M(wide ? 1560 : 700,wide ? 462 : 518,'fall-count',starWings[1],wide ? 464 : 520,20),
+      M(wide ? 1250 : 486,wide ? 566 : 774,'spin',wheels,9),
+      M(west.position.x,west.position.y,'mass-contact',west,'galaxy star 0',8),
+      M(east.position.x,east.position.y,'mass-contact',east,'galaxy star 1',8),
+      M(focus.position.x,focus.position.y,'fired',focus),
+      ...rackX.map((px,i) => M(px,rackY[i],'bursts',fireworks.slice(0,(i+1)*rackSize),(i+1)*rackSize))
     ];
   }
 
   function tidalLock(a,d,width) {
-    const x = value => value + (width-960)/2;
-    const deck = (name,x1,y1,x2,y2,thick,friction) => rail(a,d,name,x(x1),y1,x(x2),y2,thick,friction);
-    const pearl = (name,px,y,radius,density) => marble(a,d,name,x(px),y,radius,density);
+    const wide = width === WIDE_WORKSHOP.width;
+    const y = value => value - (wide ? 52 : 0);
+    const deck = (name,x1,y1,x2,y2,thick,friction) => rail(a,d,name,x1,y(y1),x2,y(y2),thick,friction);
+    const pearl = (name,px,py,radius,density) => marble(a,d,name,px,y(py),radius,density);
     const head = pearl('headwater weight',94,112,24,0.030);
     const counter = pearl('pulley float',205,232,18,0.003);
-    a.pulley(head,counter,x(146),67);
+    a.pulley(head,counter,146,y(67));
     deck('headrace guide',48,161,48,316,15);
     deck('headrace guide',140,197,140,299,13);
     deck('counterweight rail',171,137,171,283,11);
     deck('counterweight rail',237,115,237,266,11);
-    const drum = a.receiver('counterweight crown',x(206),102,63,12);
+    const drum = a.receiver('counterweight crown',206,y(102),63,12);
     const shuttle = pearl('lock shuttle',284,172,15,0.014);
     deck('shuttle cradle',264,192,303,192,8,0.8);
-    a.switch(drum,{kind:'zipline',body:shuttle,end:{x:x(758),y:323}},counter);
-    const cam = a.cam(x(872),418,false);
-    const bumper = a.receiver('turbine call plate',x(788),348,81,59);
+    a.switch(drum,{kind:'zipline',body:shuttle,end:{x:758,y:y(323)}},counter);
+    const cam = a.cam(872,y(418),false);
+    const bumper = a.receiver('turbine call plate',788,y(348),81,59);
     a.switch(bumper,{kind:'cam',body:cam},shuttle);
-    const rack = a.flipper(x(777),429,'right');
+    const rack = a.flipper(777,y(429),'right');
     a.switch(rack.body,{kind:'flipper',tool:rack},shuttle);
     deck('switchback backstop',907,297,907,447,13);
     deck('switchback lip',907,447,811,478,12);
-    const feed = a.belt(x(665),489,303,-1,-0.06,8);
+    const feed = a.belt(665,y(489),303,-1,-0.06,8);
 
     // Two parallel channels spill over separate wheels into the same tailrace.
     const flumes = [];
     for (let lane=0; lane<2; lane++) {
-      const cx = lane ? 741 : 433;
+      const cx = wide ? (lane ? 772 : 403) : (lane ? 741 : 433);
       const colors = {color:lane ? '#80c7fb':'#53e6ce',light:lane ? '#b4e7ff':'#9ffbe8'};
       const direction = lane ? 1 : -1;
-      const sill = a.belt(x(cx),602,155,direction,0,0);
+      const sill = a.belt(cx,y(602),wide ? 230 : 155,direction,0,0);
       flumes.push(sill);
-      deck('sluice headwall',cx-direction*78,480,cx-direction*78,602,9);
+      deck('sluice headwall',cx-direction*(wide ? 115 : 78),480,cx-direction*(wide ? 115 : 78),602,9);
       for (let row=0; row<10; row++) {
-        for (let col=0; col<11; col++) {
-          marble(a,(row+col)%6 ? colors : d,'flood pearl '+lane,x(cx+(col-5)*8.5),591-row*8.5,3.95,0.0041);
+        for (let col=0; col<(wide ? 26 : 11); col++) {
+          marble(a,(row+col)%6 ? colors : d,'flood pearl '+lane,cx+(col-(wide ? 12.5 : 5))*8.5,y(591-row*8.5),3.95,0.0041);
         }
       }
       deck('spill lip',cx-149,678,cx-66,717,11);
@@ -422,69 +515,78 @@
       deck('terrace splashback',cx-127,612,cx-127,671,12);
       deck('terrace splashback',cx+123,617,cx+123,669,12);
     }
-    const wheelA = a.pinwheel(x(340),648,0.94,'#6defc9');
-    const wheelB = a.pinwheel(x(830),641,0.98,'#8bd7ff');
-    const cross = a.receiver('powerhouse trip plate',x(533),474,30,66);
+    const wheelA = a.pinwheel(wide ? 291 : 340,y(648),0.94,'#6defc9');
+    const wheelB = a.pinwheel(wide ? 904 : 830,y(641),0.98,'#8bd7ff');
+    const cross = a.receiver('powerhouse trip plate',533,y(474),30,66);
     a.switch(cross,{kind:'belt',body:flumes[0],twin:flumes[1],strength:0.34},shuttle);
-    const west = a.belt(x(367),763,306,1,0.018,2.2);
-    const east = a.belt(x(791),781,267,-1,-0.018,2.0);
-    deck('west terrace wall',208,584,208,772,12);
-    deck('east terrace wall',930,601,930,792,12);
+    const west = a.belt(wide ? 344 : 367,y(763),wide ? 355 : 306,1,0.018,2.2);
+    const east = a.belt(wide ? 808 : 791,y(781),wide ? 315 : 267,-1,-0.018,2.0);
+    deck('west terrace wall',wide ? 181 : 208,584,wide ? 181 : 208,772,12);
+    deck('east terrace wall',wide ? 965 : 930,601,wide ? 965 : 930,792,12);
     deck('east spillway',698,794,620,882,12);
     deck('west spillway',501,776,552,879,12);
     deck('tailrace sidewall',458,815,474,947,12);
     deck('tailrace sidewall',704,821,671,947,12);
-    const sluice = deck('tailrace mixing bed',466,947,680,947,14);
+    // The wide basin can receive a full bank before the second arrives.
+    // Sense both incoming streams above the floor where they join the bed.
+    const foundation = deck(wide ? 'tailrace foundation' : 'tailrace mixing bed',466,947,680,947,14);
+    const sluice = wide ? a.receiver('tailrace mixing bed',574,y(899),208,76) : foundation;
 
     // Three adjacent caissons exchange pilot floats as their roofs open.
     const balloons = [], signals = [];
+    const bayCenters = wide ? [1118,1410,1728] : [156,431,750];
+    const roofs = wide ? [599,650,701] : [1061,1087,1109];
     for (let bay=0; bay<3; bay++) {
-      const cx = [156,431,750][bay];
-      const roof = [1061,1087,1109][bay];
-      const hatch = a.hatch(x(cx),roof,true,bay===1 ? -1 : 1,242);
+      const cx = bayCenters[bay];
+      const roof = roofs[bay];
+      const hatch = a.hatch(cx,roof,true,bay===1 ? -1 : 1,242);
       hatch.label = 'floodgate '+(bay+1);
       if (bay === 0) a.switch(sluice,{kind:'gravity',planet:'Moon',floodgate:hatch,minimumEach:5},['flood pearl 0','flood pearl 1'],22);
-      deck('caisson pilaster',cx-122,roof-58,cx-122,1229,12);
-      deck('caisson pilaster',cx+122,roof-48,cx+122,1229,12);
+      for (const side of [-1,1]) {
+        rail(a,d,'caisson pilaster',cx+side*122,roof-58,cx+side*122,wide ? roof+149 : 1229,12);
+      }
       const light = ['#77f8d5','#94d4ff','#ffe0a5'][bay];
       const bank = [];
-      for (let row=0; row<3; row++) {
+      for (let row=0; row<(wide ? 4 : 3); row++) {
         for (let col=0; col<10; col++) {
-          const balloon = a.balloon(x(cx-99+22*col),roof+23+row*29,light,9.6);
+          const balloon = a.balloon(cx-99+22*col,roof+23+row*29,light,9.6);
           balloon.label = 'caisson float '+bay;
           bank.push(balloon);
-          if (row === 2 && col % 3 === 0) {
-            const bead = marble(a,d,'caisson pearl',x(cx-99+22*col),roof+110,4.6,0.00055);
+          if (wide ? col % 3 === 0 : row === 2 && col % 3 === 0) {
+            const bead = marble(a,d,'caisson pearl',cx-99+22*col,roof+(wide ? 42+row*29 : 110),4.6,0.00055);
             a.rope(balloon,bead);
           }
         }
       }
       balloons.push(bank);
       if (bay > 0) {
-        const cx = [156,431][bay-1], y = [1061,1087][bay-1]-70;
-        signals.push(a.tripwire(x(cx-135),y,x(cx+135),y,-1,{kind:'hatch',bodies:[hatch],cargo:'caisson float '+(bay-1),quorum:8}));
+        const previous = bayCenters[bay-1], sill = roofs[bay-1]-70;
+        signals.push(a.tripwire(previous-135,sill,previous+135,sill,-1,{kind:'hatch',bodies:[hatch],cargo:'caisson float '+(bay-1),quorum:8}));
       } else signals.push(hatch);
     }
     // Stone courses form the stepped faces of the two dam abutments.
     for (let side=0; side<2; side++) {
       for (let row=0; row<12; row++) {
         for (let col=0; col<15-row; col++) {
-          const px = side ? 935-col*10.5 : 25+col*10.5;
-          const py = 993+row*11.1;
-          deck('dam abutment',px-5.1,py,px+5.1,py,10.5);
+          const px = side ? (wide ? 1900 : 935)-col*10.5 : 25+col*10.5;
+          const py = (wide ? (side ? 780 : 735) : 993)+row*11.1;
+          rail(a,d,'dam abutment',px-5.1,py,px+5.1,py,10.5);
         }
       }
     }
-    const M = (px,y,...rest) => marker(x(px),y,...rest);
+    const M = (px,py,...rest) => marker(px,y(py),...rest);
     return [
-      M(94,186,'y>',head,158),M(206,102,'fired',drum),M(480,227,'x>',shuttle,x(480)),
+      M(94,186,'y>',head,y(158)),M(206,102,'fired',drum),M(480,227,'x>',shuttle,480),
       M(801,375,'fired',bumper),M(762,433,'fired',rack.body),M(655,464,'contact',shuttle,feed),
       M(536,475,'fired',cross),M(446,661,'mass-contact',wheelA,'flood pearl 0',10),
       M(749,660,'mass-contact',wheelB,'flood pearl 1',10),
       M(379,757,'mass-contact',west,'flood pearl 0',5),M(792,782,'mass-contact',east,'flood pearl 1',12),
-      M(587,947,'fired',sluice),M(156,1061,'opened',signals[0]),M(156,982,'rise-count',balloons[0],995,20),
-      M(431,1087,'wire',signals[1]),M(431,1008,'rise-count',balloons[1],1021,20),
-      M(750,1109,'wire',signals[2]),M(750,1027,'rise-count',balloons[2],1040,24)
+      marker(sluice.position.x,sluice.position.y,'fired',sluice),marker(bayCenters[0],roofs[0],'opened',signals[0]),
+      marker(bayCenters[0],roofs[0]-79,'rise-count',balloons[0],roofs[0]-66,20),
+      marker(bayCenters[1],roofs[1],'wire',signals[1]),
+      marker(bayCenters[1],roofs[1]-79,'rise-count',balloons[1],roofs[1]-66,20),
+      marker(bayCenters[2],roofs[2],'wire',signals[2]),
+      marker(bayCenters[2],roofs[2]-82,'rise-count',balloons[2],roofs[2]-69,24)
     ];
   }
 
@@ -496,7 +598,7 @@
     for (const witness of ledger) {
       if (witness.test === 'mass-contact') a.observeContacts(witness.body, witness.limit, witness.extra);
     }
-    return {version:4,id,phone,clock:0,milestones:[],ledger};
+    return {version:4,id,phone,wide:!phone,clock:0,milestones:[],ledger};
   }
 
   function contacts(machine, pairs) {
@@ -570,16 +672,11 @@
       case 'gone': return body.detonated === true;
       case 'blast': {
         if (!body.detonated || !extra.second.detonated) return false;
-        if (extra.charges) for (const charge of extra.charges) if (!charge.detonated) return false;
         let scattered = 0;
-        for (let i = 0; i < extra.tower.length; i++) {
-          const brick = extra.tower[i];
-          const col = i % 14, row = Math.floor(i / 14);
-          if (brick.position.y < limit || Math.abs(brick.angle) > 0.8 ||
-              extra.origin && (Math.abs(brick.position.x - extra.origin.x - 16 - col*13.2) > 28 ||
-                Math.abs(brick.position.y - extra.origin.y - 426 + row*12) > 36)) scattered++;
+        for (const brick of extra.tower) {
+          if (brick.position.y < limit || Math.abs(brick.angle) > 0.8) scattered++;
         }
-        return scattered >= (extra.charges ? 65 : 6);
+        return scattered >= 6;
       }
       case 'fireworks':
         if (!body.fired || !body.output?.shots) return false;
@@ -647,9 +744,7 @@
       case 'shot': return body.cooldowns instanceof Map && Number.isFinite(limit);
       case 'gone': return isBody(body) && body.isBomb;
       case 'blast': return isBody(body) && body.isBomb && Number.isFinite(limit) &&
-        isBody(extra?.second) && Array.isArray(extra?.tower) && extra.tower.every(isBody) &&
-        (extra.charges === undefined || Array.isArray(extra.charges) && extra.charges.every(isBody) &&
-          Number.isFinite(extra.origin?.x) && Number.isFinite(extra.origin?.y));
+        isBody(extra?.second) && Array.isArray(extra?.tower) && extra.tower.every(isBody);
       case 'fireworks': return body.cooldowns instanceof Map;
       case 'catch': return isBody(body) && isBody(limit) && extra?.cooldowns instanceof Map;
       case 'rise': return Array.isArray(body) && body.length > 0 && body.every(isBody) && Number.isFinite(limit);
@@ -659,7 +754,9 @@
 
   function valid(machine) {
     const design = machine && Object.hasOwn(machines, machine.id) && machines[machine.id];
-    return Boolean(design && [2,3,4].includes(machine.version) && typeof machine.phone === 'boolean' &&
+    return Boolean(design && (machine.version === 2 || machine.version === 4) && typeof machine.phone === 'boolean' &&
+      (machine.wide === undefined || machine.version === 4 && typeof machine.wide === 'boolean' &&
+        (!machine.wide || !machine.phone)) &&
       Number.isFinite(machine.clock) && machine.clock >= 0 &&
       Array.isArray(machine.ledger) && machine.ledger.length === stageList(machine.id, machine.version).length &&
       machine.ledger.every(validWitness) &&
@@ -670,6 +767,114 @@
   function roundedRect(ctx, x, y, width, height, radius) {
     ctx.beginPath();
     ctx.roundRect(x, y, width, height, radius);
+  }
+
+  function paintWideWorkshop(g, id, design) {
+    const {width,height} = WIDE_WORKSHOP;
+    const line = (points,color,weight = 2) => {
+      g.beginPath();
+      g.moveTo(points[0][0],points[0][1]);
+      for (let i=1; i<points.length; i++) g.lineTo(points[i][0],points[i][1]);
+      g.lineWidth = weight;
+      g.strokeStyle = color;
+      g.stroke();
+    };
+    const note = (text,x,y) => {
+      g.fillStyle = design.color+'c0';
+      g.font = '700 21px monospace';
+      g.fillText(text,x,y);
+    };
+    const panel = (x,y,w,h) => {
+      g.fillStyle = design.dark+'87';
+      g.fillRect(x,y,w,h);
+      g.strokeStyle = design.color+'30';
+      g.lineWidth = 2;
+      g.strokeRect(x,y,w,h);
+    };
+    g.save();
+    line([[30,85],[width-30,85]],design.color+'45');
+    if (id === 'cinder-foundry') {
+      panel(38,108,916,294);
+      panel(258,404,877,484);
+      panel(1108,188,762,568);
+      for (const x of [46,289,484,815,947,1108,1435,1869]) {
+        line([[x,113],[x,888]],'#d9925c44',4);
+        for (let y=119; y<887; y+=31) {
+          g.fillStyle = '#f8b37a45';
+          g.fillRect(x+5,y,4,4);
+        }
+      }
+      for (const y of [208,346,458,570,682]) {
+        line([[1110,y],[1870,y]],'#e98c526f',3);
+      }
+      for (let x=310; x<833; x+=83) {
+        line([[x,807],[x,573],[x+38,514],[x+76,573],[x+76,807]],'#ee916638',3);
+      }
+      line([[797,328],[797,288],[1135,288],[1135,241],[1829,241],[1829,318]],'#ffa76575',3);
+      line([[1851,687],[1851,761],[1160,761],[1160,516],[990,516]],'#ffa76565',3);
+      note('FREIGHT DECK',99,143);
+      note('BILLET TRANSFER',629,174);
+      note('DOMINO RETURN GALLERIES',1188,224);
+      note('SMELTER',915,463);
+      note('BLAST FURNACE',308,478);
+    } else if (id === 'orbital-bloom') {
+      const glow = g.createRadialGradient(1250,542,75,1250,542,690);
+      glow.addColorStop(0,'#6846aa5e');
+      glow.addColorStop(0.72,'#322e7153');
+      glow.addColorStop(1,'#14102705');
+      g.fillStyle = glow;
+      g.fillRect(28,89,width-56,height-111);
+      for (let i=0; i<314; i++) {
+        const x = 31+(i*197.32)%(width-62), y = 98+(i*91.37)%(height-131);
+        g.fillStyle = i%11 ? '#a39af65a' : '#eddeffb1';
+        g.fillRect(x,y,i%11 ? 1.5 : 3,i%11 ? 1.5 : 3);
+      }
+      for (let ring=0; ring<6; ring++) {
+        g.beginPath();
+        g.ellipse(1250,566,174+ring*90,68+ring*37,ring%2 ? -0.17 : 0.17,0,TAU);
+        g.strokeStyle = ring%2 ? '#9abaff5b' : '#d996ff44';
+        g.lineWidth = 2;
+        g.stroke();
+      }
+      line([[109,217],[343,217],[388,224],[716,124],[801,129],[742,337],[847,451],[489,419]],'#a4a1fb5e',2);
+      line([[491,463],[544,463],[544,206],[1030,206],[1030,245]],'#e4a2fb81',2);
+      line([[1030,206],[1470,206],[1470,245]],'#93cdff80',2);
+      note('UPDRAFT',113,382);
+      note('SPECTROMETER',662,225);
+      note('ALIGNMENT',432,554);
+      note('VIOLET ARM',969,189);
+      note('BLUE ARM',1419,189);
+      note('AURORA LAUNCHERS',99,585);
+    } else {
+      const water = g.createLinearGradient(0,100,0,900);
+      water.addColorStop(0,'#115c6630');
+      water.addColorStop(1,'#164658b5');
+      g.fillStyle = water;
+      g.fillRect(28,90,width-56,height-112);
+      for (const [x,y,span] of [[38,258,324],[246,519,685],[173,726,790]]) {
+        line([[x,y-58],[x,y],[x+span,y],[x+span,y+36]],'#64d7ce71',4);
+        for (let dx=7; dx<span; dx+=27) line([[x+dx,y-8],[x+dx,y+8]],'#8ce1d654');
+      }
+      for (let y=302; y<918; y+=21) {
+        g.beginPath();
+        g.moveTo(959,y);
+        g.bezierCurveTo(1221,y+23,1610,y-21,1893,y);
+        g.strokeStyle = '#5eead427';
+        g.lineWidth = 1.5;
+        g.stroke();
+      }
+      for (const [x,y] of [[1118,599],[1410,650],[1728,701]]) {
+        panel(x-124,y-34,248,183);
+        line([[x-128,y+148],[x+128,y+148],[x+128,y+158],[x-128,y+158]],'#70dad388',4);
+        for (let col=x-110; col<x+116; col+=19) line([[col,y+145],[col+10,y+156]],'#97e7e37e');
+      }
+      line([[588,894],[959,894],[959,614],[995,614]],'#72eedb91',3);
+      note('HEADRACE',70,120);
+      note('CABLE GOVERNOR',491,193);
+      note('TWIN TURBINES',460,619);
+      note('LUNAR CAISSONS',1050,277);
+    }
+    g.restore();
   }
 
   function paintWorkshop(g, machine, design, width) {
@@ -769,7 +974,7 @@
 
   function prepare(machine, createCanvas) {
     const design = machines[machine.id];
-    const {width,height} = viewport(machine.phone, machine.version);
+    const {width,height} = viewport(machine.phone, machine.version, machine.wide === true);
     const paint = createCanvas();
     paint.width = width;
     paint.height = height;
@@ -787,7 +992,9 @@
 
     g.strokeStyle = design.color + '18';
     g.fillStyle = design.color + '35';
-    if (machine.version === 4) {
+    if (machine.wide) {
+      paintWideWorkshop(g,machine.id,design);
+    } else if (machine.version === 4) {
       paintWorkshop(g,machine,design,width);
     } else if (machine.id === 'cinder-foundry') {
       for (let x = 26; x < width - 34; x += 14) {
@@ -822,11 +1029,12 @@
 
     g.textAlign = 'left';
     g.fillStyle = design.light;
-    g.font = machine.version >= 3 ? '750 42px system-ui' : '700 32px system-ui';
-    g.fillText(design.title, 32, 48);
+    const titleX = machine.wide && machine.id === 'tidal-lock' ? 250 : 32;
+    g.font = machine.version === 4 ? '750 42px system-ui' : '700 32px system-ui';
+    g.fillText(design.title,titleX,48);
     g.fillStyle = design.color;
-    g.font = machine.version >= 3 ? '700 22px monospace' : '13px monospace';
-    g.fillText(design.subtitle, 34, 69);
+    g.font = machine.version === 4 ? '700 22px monospace' : '13px monospace';
+    g.fillText(design.subtitle,titleX+2,69);
     const stages = stageList(machine.id, machine.version);
     const nodes = machine.ledger.map(({x,y}, i) => ({
       x, y, text:stages[i][1], number:String(i + 1)
@@ -866,7 +1074,7 @@
 
   function labels(g, machine, art) {
     const design = machines[machine.id];
-    if (machine.version >= 3) {
+    if (machine.version === 4) {
       megaLabels(g,machine,design,art);
       return;
     }
@@ -893,19 +1101,19 @@
     g.textAlign = 'right';
     g.fillStyle = done ? design.light : design.color;
     g.font = done ? '700 18px system-ui' : '15px monospace';
-    const size = viewport(machine.phone, machine.version);
+    const size = viewport(machine.phone, machine.version, machine.wide === true);
     g.fillText(done ? design.seal : art.counts[completed], size.width - 33, 46);
     g.restore();
   }
 
-  function viewport(phone, version = 4) {
+  function viewport(phone, version = 4, wide = !phone) {
     if (version === 2) return phone ? LEGACY_PHONE : LEGACY_DESKTOP;
-    if (version === 3) return phone ? PHONE : DESKTOP;
-    return phone ? COMPACT_WORKSHOP : WORKSHOP;
+    return phone ? PHONE_WORKSHOP : wide ? WIDE_WORKSHOP : V4_DESKTOP;
   }
 
   globalThis.ChaosRubeMachines = Object.freeze({
     ids:Object.freeze(Object.keys(machines)), build, tick, contacts, valid, progress, witnesses, prepare, backdrop, labels,
-    viewport
+    viewport,
+    sparkColor(id, index) { return index % 4 ? machines[id].color : machines[id].light; }
   });
 })();

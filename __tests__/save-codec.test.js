@@ -14,8 +14,8 @@ beforeEach(() => {
   codec = loadCodec();
 });
 
-function roundTrip(value) {
-  const graph = codec.encode(value);
+function roundTrip(value, options) {
+  const graph = codec.encode(value, options);
   const serialized = JSON.stringify({
     version: 1,
     savedAt: '2026-11-01T12:00:00.000Z',
@@ -75,6 +75,18 @@ describe('ChaosSaveCodec', () => {
     expect(restored.left).toBe(-Infinity);
     expect(Number.isNaN(restored.missing)).toBe(true);
     expect(JSON.parse(JSON.stringify({ discoTimer: Infinity })).discoTimer).toBeNull();
+  });
+
+  it('packs repeated shapes without changing references or literal tilde strings', () => {
+    const body = { position:{x:3,y:8}, label:'~0' };
+    const state = { bodies:[body,body], marked:new Set([body]), lookup:new Map([[body,'~~']]), timer:Infinity };
+    const restored = roundTrip(state,{compact:true});
+    expect(restored.bodies[0].position).toEqual({x:3,y:8});
+    expect(restored.bodies[0].label).toBe('~0');
+    expect(restored.bodies[0]).toBe(restored.bodies[1]);
+    expect(restored.marked.has(restored.bodies[0])).toBe(true);
+    expect(restored.lookup.get(restored.bodies[0])).toBe('~~');
+    expect(restored.timer).toBe(Infinity);
   });
 
   it('omits host callbacks so a lesson config can still be saved', () => {

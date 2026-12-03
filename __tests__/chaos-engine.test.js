@@ -97,6 +97,10 @@ describe('Ratchet Tool', () => {
       scriptContent.indexOf('function isGyroableBody'),
       scriptContent.indexOf('function findGyroableBodyAt')
     );
+    const picking = scriptContent.slice(
+      scriptContent.indexOf('function pickBodyHit'),
+      scriptContent.indexOf('function eraseBodyAt')
+    );
     const api = new Function('document', 'Body', 'Composite', 'Matter', `
       const world = {};
       const ratchetBodies = new Map();
@@ -108,6 +112,7 @@ describe('Ratchet Tool', () => {
       const playSound = () => {};
       const addTripwireBurst = () => {};
       ${eligibility}
+      ${picking}
       ${source}
       return { getRatchetStep, findRatchetBodyAt, cycleRatchetAt, updateRatchets, pruneRatchets, ratchetBodies };
     `)(testDocument, Body, Composite, Matter);

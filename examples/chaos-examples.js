@@ -36,7 +36,7 @@ globalThis.ChaosExamples = Object.freeze({
       id: 'tidal-lock',
       name: 'Tidal Lock',
       emoji: '🌊',
-      description: 'Ride a counterweight and cable shuttle into twin waterwheels, then open three lunar floodgates as ninety floats rise.'
+      description: 'Ride a counterweight and cable shuttle into twin waterwheels, then open three lunar floodgates as the floats rise.'
     })
   ])
 });

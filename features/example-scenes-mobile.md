@@ -32,7 +32,7 @@ Preconditions:
 - **Short screen tools.** At 390×664, confirm both tool strips return automatically after each finale. Then close and reopen both strips with the OBJECTS and CHAOS toggles, and check that SAVE and LOAD remain visible.
 - **First edit.** At 390×664, reload Cinder Foundry, open OBJECTS, select Ball, and tap the playfield. Confirm a ball appears and the normal toolbar, chaos actions, and load feedback return before the finale. Pause, save the edit to Slot 2, reload and check the full controls again.
 - **User reload.** Select Slot 1, tap LOAD, and tap Load game. The original ball and slot payload are still available.
-- **Frame timing.** Run `./scripts/verify-chaos-engine drive example-scenes-performance` for the same live tap-to-finale path without intervening screenshots.
+- **Frame timing.** Run `./scripts/verify-chaos-engine drive example-scenes-performance` for the same live tap-to-finale path without intervening screenshots. Every machine must reach a mean of at least 55 FPS in each of the four profiles, including desktop, and stay within the physics-to-wall time bounds.
 - **Results.** Read `result.json` for all three touch layouts, the milestone times, peak particles, frame timing, and zero console and page errors.
 
 ## Gotchas
