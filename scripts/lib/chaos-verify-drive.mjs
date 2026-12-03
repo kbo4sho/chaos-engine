@@ -244,8 +244,154 @@ async function driveSaveLoad(page) {
   }, null, 2));
   fs.writeFileSync(path.join(outDir, 'page-state.json'), JSON.stringify(ui, null, 2));
 
+  if (origin === 'branch') await driveCoupledSaveLoad(page, savedRaw);
   result.passed = result.failures.length === 0 && result.steps.every(step => step.ok);
-  result.expected = 'save after a callback lesson persists and reloads without a storage error';
+  result.expected = 'callback lessons and a coupled machine survive save and reload';
+}
+
+async function driveCoupledSaveLoad(page, originalSlot) {
+  const progress = () => page.evaluate(() => window.ChaosEngine.getExampleProgress());
+  await page.select('#save-slot','example:cinder-foundry');
+  await page.waitForSelector('#save-confirm[open]');
+  await page.click('#save-accept');
+  await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.milestones.length >= 6);
+  await page.click('#btn-pause');
+  const before = await progress();
+  await page.select('#save-slot','2');
+  await page.click('#btn-save');
+  const saved = await readUi(page);
+  await shot(page,'08-foundry-mid-save.png');
+
+  await page.reload({waitUntil:'networkidle0'});
+  await page.select('#save-slot','2');
+  await page.click('#btn-load');
+  await page.waitForSelector('#save-confirm[open]');
+  await page.click('#save-accept');
+  const loaded = await readUi(page);
+  const after = await progress();
+  await shot(page,'09-foundry-restored.png');
+  record('machine-mid-chain-save-reload',
+    before.id === 'cinder-foundry' && before.milestones.length >= 6 && !before.finale &&
+    JSON.stringify(before) === JSON.stringify(after) && loaded.host?.paused &&
+    saved.feedback.includes('SAVED TO SLOT 2') && loaded.feedback.includes('LOADED SLOT 2') &&
+    parseSave(saved.storage['chaos-engine-save-2'])?.version === 1 &&
+    loaded.storage['chaos-engine-save-2'] === saved.storage['chaos-engine-save-2'] &&
+    loaded.storage['chaos-engine-save-1'] === originalSlot,
+  {before,after,paused:loaded.host?.paused,savedFeedback:saved.feedback,loadedFeedback:loaded.feedback});
+  await page.click('#btn-pause');
+  await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.finale);
+  await shot(page,'10-foundry-resumed-finale.png');
+  const finale = await progress();
+  record('saved-machine-reaches-finale', finale.finale && finale.milestones.length === 10, finale);
+
+  fs.writeFileSync(path.join(outDir,'machine-save-state.json'),JSON.stringify({
+    before,after,finale,slot1Unchanged:loaded.storage['chaos-engine-save-1'] === originalSlot,
+    slot2:parseSave(loaded.storage['chaos-engine-save-2'])
+  },null,2));
+}
+
+const RUBE_EXAMPLES = [
+  {id:'cinder-foundry', name:'Cinder Foundry', planet:'EARTH', finalePlanet:'EARTH',
+    stages:['ramp','dominos','transfer','seesaw','conveyor','chute','trigger','cannon','charge','blast']},
+  {id:'orbital-bloom', name:'Orbital Bloom', planet:'MARS', finalePlanet:'MARS',
+    stages:['funnel','rail','portal','trampoline','tripwire','wheel','magnet','chute','ignition','fireworks']},
+  {id:'tidal-lock', name:'Tidal Lock', planet:'EARTH', finalePlanet:'MOON',
+    stages:['ramp','pendulum','pearl','sluice','spillway','conveyor','funnel','gravity','basket','tide']}
+];
+const EXAMPLE_SLOTS = ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck',
+  ...RUBE_EXAMPLES.map(({id}) => `example:${id}`)];
+const ALL_SLOTS = [...EXAMPLE_SLOTS, '1', '2', '3'];
+
+function examplePresentation(page) {
+  return page.evaluate(() => {
+    const element = id => document.getElementById(id);
+    return {
+      compact:element('app').classList.contains('compact-example'),
+      toolbarVisible:element('toolbar').getBoundingClientRect().height > 0,
+      chaosVisible:element('chaos-actions').getBoundingClientRect().height > 0,
+      toolsExpanded:element('toggle-toolbar').getAttribute('aria-expanded') === 'true',
+      chaosExpanded:element('toggle-chaos').getAttribute('aria-expanded') === 'true',
+      loadToastHidden:getComputedStyle(element('save-feedback')).clipPath !== 'none',
+      feedback:element('save-feedback').textContent
+    };
+  });
+}
+
+function showsSandboxControls({compact, toolbarVisible, chaosVisible, toolsExpanded, chaosExpanded}) {
+  return !compact && toolbarVisible && chaosVisible && toolsExpanded && chaosExpanded;
+}
+
+async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
+  const key = prefix + scene.id;
+  const pointer = tap ? tapEl : (tab, selector) => tab.click(selector);
+  await page.select('#save-slot', `example:${scene.id}`);
+  await page.waitForSelector('#save-confirm[open]');
+  if (!tap) {
+    // The choice opens a prompt. Dismiss it first to exercise the explicit LOAD button.
+    await page.click('#save-cancel');
+    await page.waitForSelector('#save-confirm[open]', {hidden:true});
+    await page.click('#btn-load');
+    await page.waitForSelector('#save-confirm[open]');
+  }
+  const title = await page.$eval('#save-confirm-title', element => element.textContent);
+  await shot(page, `${key}-confirm.png`);
+  const acceptedAt = Date.now();
+  await pointer(page, '#save-accept');
+
+  const probe = () => page.evaluate(() => {
+    const canvas = document.getElementById('game');
+    const rect = canvas.getBoundingClientRect();
+    return {
+      progress:window.ChaosEngine.getExampleProgress(), renderer:window.__chaosRenderStats.renderer,
+      planet:document.getElementById('planet-name').textContent,
+      feedback:document.getElementById('save-feedback').textContent,
+      objCount:Number(document.getElementById('obj-count').textContent),
+      compactControls:document.getElementById('app').classList.contains('compact-example'),
+      canvas:{width:canvas.width, height:canvas.height, displayWidth:rect.width, displayHeight:rect.height,
+        inView:rect.x >= 0 && rect.y >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1}
+    };
+  });
+
+  const start = await probe();
+  const startPresentation = await examplePresentation(page);
+  await shot(page, `${key}-start.png`);
+  record(`load-${key}`, title === `Load ${scene.name}?` &&
+    start.feedback.includes(`LOADED ${scene.name.toUpperCase()}`) && start.objCount > 5 &&
+    start.planet === scene.planet && start.progress?.id === scene.id && start.progress.milestones.length === 0 &&
+    start.canvas.inView && start.canvas.width === (tap ? 620 : 1200) && startPresentation.loadToastHidden &&
+    (prefix !== '390x664-' || (start.compactControls && start.canvas.displayWidth >= 300 &&
+      !startPresentation.toolbarVisible && !startPresentation.chaosVisible)),
+  {title, ...start, presentation:startPresentation});
+
+  const waitForStages = count => page.waitForFunction((id, count) => {
+    const progress = window.ChaosEngine.getExampleProgress();
+    return progress?.id === id && progress.milestones.length >= count;
+  }, {timeout:26000}, scene.id, count);
+
+  try {
+    await waitForStages(5);
+    const mid = await probe();
+    await shot(page, `${key}-mid.png`);
+    record(`mid-${key}`, !mid.progress.finale && mid.progress.milestones.slice(0, 5)
+      .every((stage, index) => stage.id === scene.stages[index]), mid.progress);
+
+    await waitForStages(scene.stages.length);
+    const end = await probe();
+    await shot(page, `${key}-finale.png`);
+    const milestones = end.progress.milestones;
+    record(`finale-${key}`, end.progress.finale && end.planet === scene.finalePlanet &&
+      milestones.length === scene.stages.length && milestones.every((stage, index) =>
+        stage.id === scene.stages[index] && (index === 0 || stage.ms > milestones[index - 1].ms)),
+    {...end.progress, wallMs:Date.now() - acceptedAt, planet:end.planet});
+    if (prefix === '390x664-') {
+      const presentation = await examplePresentation(page);
+      record(`finale-controls-${key}`, showsSandboxControls(presentation) &&
+        !presentation.loadToastHidden && end.canvas.inView, {...presentation, canvas:end.canvas});
+    }
+  } catch (error) {
+    await shot(page, `${key}-stalled.png`);
+    record(`finale-${key}`, false, {...await probe(), error:error.message});
+  }
 }
 
 async function driveExampleScenes(page) {
@@ -254,8 +400,7 @@ async function driveExampleScenes(page) {
   await page.waitForFunction(() => Boolean(window.ChaosExamples) && Boolean(document.getElementById('btn-load')), { timeout: 15000 });
 
   let ui = await readUi(page);
-  const listed = ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck', '1', '2', '3']
-    .every(value => ui.slotValues.includes(value));
+  const listed = ui.slotValues.length === ALL_SLOTS.length && ALL_SLOTS.every((value, i) => ui.slotValues[i] === value);
   await page.select('#save-slot', 'example:kinetic-cascade');
   await page.evaluate(() => {
     const slot = document.getElementById('save-slot');
@@ -314,11 +459,13 @@ async function driveExampleScenes(page) {
     });
   }
 
+  for (const scene of RUBE_EXAMPLES) await driveRubeExample(page, scene);
+
   ui = await readUi(page);
   const slotsSafe = ui.storage['chaos-engine-save-1'] === userSave
     && !ui.storage['chaos-engine-save-2']
     && !ui.storage['chaos-engine-save-3']
-    && ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck'].every(value => ui.slotValues.includes(value));
+    && EXAMPLE_SLOTS.every(value => ui.slotValues.includes(value));
   record('slots-untouched', slotsSafe, {
     sameUserSlot: ui.storage['chaos-engine-save-1'] === userSave,
     storageKeys: ui.storageKeys,
@@ -332,16 +479,17 @@ async function driveExampleScenes(page) {
   }, null, 2));
   fs.writeFileSync(path.join(outDir, 'page-state.json'), JSON.stringify(ui, null, 2));
   result.passed = result.failures.length === 0 && result.steps.every(step => step.ok);
-  result.expected = 'three built-in examples load through the menu without writing user slots';
+  result.expected = 'six built-in examples load, all three new machines finish in order, and user slots stay intact';
 }
 
-const MOBILE_DEVICES = ['iPhone 13', 'Pixel 5'];
+const MOBILE_DEVICES = ['iPhone 13', 'Pixel 5', '390×664'];
 
 async function driveExampleScenesOnDevice(page, deviceName, KnownDevices) {
-  const device = KnownDevices[deviceName];
+  const compact = deviceName === '390×664';
+  const device = KnownDevices[compact ? 'iPhone 13' : deviceName];
   if (!device) throw new Error(`Unknown mobile device profile: ${deviceName}`);
-  await page.emulate(device);
-  const prefix = deviceName.toLowerCase().replace(/\s+/g, '-') + '-';
+  await page.emulate(compact ? {...device, viewport:{...device.viewport, height:664}} : device);
+  const prefix = compact ? '390x664-' : deviceName.toLowerCase().replace(/\s+/g, '-') + '-';
 
   await page.goto(url, { waitUntil: 'networkidle0', timeout: 30000 });
   await page.waitForSelector('#save-slot', { timeout: 15000 });
@@ -354,8 +502,7 @@ async function driveExampleScenesOnDevice(page, deviceName, KnownDevices) {
   record(`${prefix}controls-in-view`, touch && inView, { device: deviceName, touch, layout });
 
   let ui = await readUi(page);
-  const listed = ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck', '1', '2', '3']
-    .every(value => ui.slotValues.includes(value));
+  const listed = ui.slotValues.length === ALL_SLOTS.length && ALL_SLOTS.every((value, i) => ui.slotValues[i] === value);
   record(`${prefix}menu`, listed, { slotValues: ui.slotValues });
 
   await page.evaluate(() => localStorage.clear());
@@ -412,6 +559,39 @@ async function driveExampleScenesOnDevice(page, deviceName, KnownDevices) {
     });
   }
 
+  for (const scene of RUBE_EXAMPLES) await driveRubeExample(page, scene, {tap:true, prefix});
+  if (compact) {
+    await tapEl(page, '#toggle-toolbar');
+    await tapEl(page, '#toggle-chaos');
+    const collapsed = await examplePresentation(page);
+    await tapEl(page, '#toggle-toolbar');
+    await tapEl(page, '#toggle-chaos');
+    const reopened = await examplePresentation(page);
+    const controls = await controlLayout(page);
+    record(`${prefix}example-tools-reopen`, !collapsed.toolbarVisible && !collapsed.chaosVisible &&
+      showsSandboxControls(reopened) && controls.load.inView && controls.save.inView, {collapsed,reopened,controls});
+    await shot(page, `${prefix}example-tools-reopened.png`);
+
+    await page.select('#save-slot', 'example:cinder-foundry');
+    await page.waitForSelector('#save-confirm[open]');
+    await tapEl(page, '#save-accept');
+    await tapEl(page, '#toggle-toolbar');
+    await tapEl(page, '[data-tool="ball"]');
+    const before = await examplePresentation(page);
+    const objects = () => page.evaluate(() => window.ChaosEngine.getState().objects);
+    const previousIds = new Set((await objects()).map(body => body.id));
+    await shot(page, `${prefix}before-first-edit.png`);
+    const tap = await tapCanvas(page);
+    const after = await examplePresentation(page);
+    const addedBodies = (await objects()).filter(body => !previousIds.has(body.id));
+    const progress = await page.evaluate(() => window.ChaosEngine.getExampleProgress());
+    await shot(page, `${prefix}after-first-edit.png`);
+    record(`${prefix}first-edit-restores-controls`, before.compact && before.loadToastHidden &&
+      !before.chaosVisible && showsSandboxControls(after) && !after.loadToastHidden &&
+      after.feedback === 'LOADED CINDER FOUNDRY' && addedBodies.length === 1 &&
+      progress?.id === 'cinder-foundry' && !progress.finale, {before,tap,after,addedBodies,progress});
+  }
+
   await closeDialogIfOpen(page);
   await page.select('#save-slot', '1');
   await tapEl(page, '#btn-load');
@@ -427,7 +607,7 @@ async function driveExampleScenesOnDevice(page, deviceName, KnownDevices) {
   const slotsSafe = ui.storage['chaos-engine-save-1'] === userSave
     && !ui.storage['chaos-engine-save-2']
     && !ui.storage['chaos-engine-save-3']
-    && ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck'].every(value => ui.slotValues.includes(value));
+    && EXAMPLE_SLOTS.every(value => ui.slotValues.includes(value));
   record(`${prefix}slots-untouched`, slotsSafe, {
     sameUserSlot: ui.storage['chaos-engine-save-1'] === userSave,
     storageKeys: ui.storageKeys
@@ -449,7 +629,7 @@ async function driveExampleScenesMobile(page, KnownDevices) {
   }, null, 2));
   fs.writeFileSync(path.join(outDir, 'page-state.json'), JSON.stringify(ui, null, 2));
   result.passed = result.failures.length === 0 && result.steps.every(step => step.ok);
-  result.expected = 'iPhone and Pixel tap journeys load each example and the user slots';
+  result.expected = 'iPhone, Pixel and 390×664 touch journeys load six examples, finish three machines and preserve user slots';
 }
 
 const LAYOUT_HINT_MIN_WIDTH = 200;
@@ -1044,7 +1224,8 @@ const journeys = {
   'sandbox-controls': driveNativeSandbox,
   'offline-workshop': async page => {
     const {verifyOfflineWorkshop} = await import('./verify-offline-workshop.mjs');
-    await verifyOfflineWorkshop(page,{url,record,shot,outDir});
+    await verifyOfflineWorkshop(page,{url,record,shot,outDir,
+      playExample:sandbox => driveRubeExample(sandbox, RUBE_EXAMPLES[0], {prefix:'offline-'})});
     result.passed = result.failures.length === 0;
   },
   'machine-diagram': async page => {
@@ -1312,6 +1493,12 @@ try {
     consoleLines.push(`[pageerror] ${error.message}`);
   });
   await journeys[journey](page, KnownDevices);
+  if (['example-scenes','example-scenes-mobile','ui-layout','save-load','world-renderer','offline-workshop'].includes(journey)) {
+    const consoleErrors = consoleLines.filter(line => line.startsWith('[error]')).length;
+    const pageErrors = consoleLines.filter(line => line.startsWith('[pageerror]')).length;
+    record('browser-errors', consoleErrors === 0 && pageErrors === 0, {consoleErrors, pageErrors});
+    result.passed = result.passed && result.failures.length === 0;
+  }
 } finally {
   fs.writeFileSync(path.join(outDir, 'console.log'), consoleLines.join('\n') + '\n');
   result.finishedAt = new Date().toISOString();

@@ -44,8 +44,8 @@ Keep implementation details out of the map. Name only user paths, stable handles
 ## Features
 
 - [Save and load](./save-load.md) covers empty-slot save, overwrite confirm, reload, load confirm, lesson callbacks, and storage errors. **Default proof.**
-- [Example scenes](./example-scenes.md) covers the three built-in LOAD menu showcases, their descriptions, and slot isolation.
-- [Example scenes on a phone](./example-scenes-mobile.md) covers iPhone / Android tap loading of those examples and the user slots.
+- [Example scenes](./example-scenes.md) covers six built-in LOAD menu examples, three coupled machines, their finales, and slot isolation.
+- [Example scenes on a phone](./example-scenes-mobile.md) covers iPhone, Pixel, and 390×664 tap loading and full machine runs.
 - [UI layout](./ui-layout.md) covers save-cluster overflow, hint wrapping, and control clipping at 390px and 1280px. **Standard journey — run on every change.**
 - [World renderer](./world-renderer.md) covers instanced drawing, device resolution, context recovery and the Canvas override.
 - [Spawn objects](./spawn-objects.md) covers tool pick, canvas tap, slingshot, and the object counter.

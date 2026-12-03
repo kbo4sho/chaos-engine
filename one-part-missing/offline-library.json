@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "version": "c3baa961984d5283",
+  "version": "17c6823cd1f70326",
   "benchVersion": "9a4557e4cb48",
-  "bytes": 4435868,
+  "bytes": 4470307,
   "assets": [
     {
       "path": "engine/particles.js",
@@ -21,8 +21,13 @@
     },
     {
       "path": "examples/chaos-examples.js",
-      "size": 821,
-      "hash": "663a1adda6817376979b8cc54072f1c802099a41f3140e9ec918c97ba55225b4"
+      "size": 1472,
+      "hash": "8b6e8189f84cf100484df0bac042836a1cbf9b9fe2e60b60a8b39829db8a67ec"
+    },
+    {
+      "path": "examples/rube-machines.js",
+      "size": 17456,
+      "hash": "1538375d181cdedb4b76a0d695cc16a68aa7f32ddbf408b7ba968d10d615abe6"
     },
     {
       "path": "flags.js",
@@ -31,8 +36,8 @@
     },
     {
       "path": "index.html",
-      "size": 832118,
-      "hash": "a9c3cd56da8cc0b637c4bf2e9f01bbac8a29d3d2f5faf3f2a1db1ad0f14550d3"
+      "size": 848415,
+      "hash": "f8100fa91a07aa2f8d4369957704e14c8f903d2e415b256eb5a47276c69416e7"
     },
     {
       "path": "one-part-missing.html",
@@ -766,8 +771,8 @@
     },
     {
       "path": "puzzle-offline-worker.js",
-      "size": 9749,
-      "hash": "bc8988d1b2714e928d6388f12638efe035e53f7e633d1662a0f19b6e2361d6dd"
+      "size": 9784,
+      "hash": "f99816a55886f8e113dd3c5c120cd323dee948a13ce7a9d5c358d191ad5d5007"
     },
     {
       "path": "save-codec.js",

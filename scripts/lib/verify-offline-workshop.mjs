@@ -81,16 +81,20 @@ async function portableOrigin(source) {
     },
   };
 }
-export async function verifyOfflineWorkshop(home, { url, record, shot, outDir }) {
+export async function verifyOfflineWorkshop(home, { url, record, shot, outDir, playExample }) {
   const host = await portableOrigin(url),
     browser = home.browser(),
     ctx = await browser.createBrowserContext();
   try {
     const start = await ctx.newPage(),
       errors = [],
+      consoleErrors = [],
       sources = [];
     const watch = (q) => {
       q.on('pageerror', (e) => errors.push(e.message));
+      q.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text());
+      });
       q.on('response', (r) => {
         if (r.fromServiceWorker()) sources.push(new URL(r.url()).pathname);
       });
@@ -230,6 +234,8 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
     await sandbox.waitForFunction(() => window.__chaosRenderStats?.drawCalls > 0);
     const renderer = await sandbox.evaluate(() => window.__chaosRenderStats);
     record('offline-world-uses-cached-webgl-renderer', renderer.renderer === 'webgl2' && renderer.drawCalls < 10, renderer);
+    await sandbox.setViewport({width:1280,height:800});
+    await playExample(sandbox);
     await sandbox.close();
     await offline.click('#generate');
     await offline.waitForFunction(() => location.hash.startsWith('#press-'));
@@ -300,7 +306,9 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir })
         sources.some((s) => s === new URL(host.url).pathname),
       { distinct: [...new Set(sources)].length },
     );
-    record('no-runtime-errors', !errors.length, errors);
+    record('no-runtime-errors', !errors.length && !consoleErrors.length, {
+      pageErrors:errors.length,consoleErrors:consoleErrors.length,pages:errors,console:consoleErrors
+    });
     fs.writeFileSync(
       path.join(outDir, 'offline-release.json'),
       JSON.stringify(

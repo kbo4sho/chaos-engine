@@ -145,7 +145,7 @@ describe('Ratchet Tool', () => {
     testDocument.querySelector('[data-tool="block"]').click();
     expect(state.getTool()).toBe('block');
     expect(button.classList.contains('active')).toBe(false);
-    expect(scriptContent).toContain("if (currentTool === 'ratchet') {\n    cycleRatchetAt(pos);");
+    expect(scriptContent).toContain("if (currentTool === 'ratchet') {\n    finishPointerTool(cycleRatchetAt(pos));");
   });
 
   it('should allow forward spin, block reverse spin, and remain passive at rest', () => {

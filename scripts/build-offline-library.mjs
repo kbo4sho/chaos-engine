@@ -8,6 +8,7 @@ export async function offlineLibrary(root, benchVersion) {
     'flags.js',
     'save-codec.js',
     'examples/chaos-examples.js',
+    'examples/rube-machines.js',
     'puzzle-offline-worker.js',
     'vendor/matter-0.20.0.min.js',
     'engine/physics.js',

@@ -60,6 +60,8 @@ One-shot:
 
 On an imported puzzle, drive `grand-relays` to preserve the open physical bench across a save and reload. Native pieces added in the same sandbox still meet its walls.
 
+- **Coupled machine.** The same run pauses Cinder Foundry in motion, saves it to Slot 2, and reloads the page. Confirm that identical progress returns and that PLAY leads to its physical finale. Compare Slot 1 before and after the machine save and reload.
+
 ## Gotchas
 
 - `ChaosEngine.loadLesson` clears the world. Saving after a lesson restores the lesson scene, not the pre-lesson balls. Do not drop the lesson step to make object counts easier.
