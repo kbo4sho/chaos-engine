@@ -60,6 +60,9 @@ One-shot:
 
 On an imported puzzle, drive `grand-relays` to preserve the open physical bench across a save and reload. Native pieces added in the same sandbox still meet its walls.
 
+- **Coupled machine.** The same run pauses Cinder Foundry in motion, saves it to Slot 2, and reloads the page. Confirm that identical progress returns and that RESUME leads to its physical finale.
+- **User tripwire.** The same run links a cannon with the Tripwire toolbar mode and saves it to Slot 3. After page reload, a real ball crossing fires exactly one shot. Compare Slot 1 before and after both new checks.
+
 ## Gotchas
 
 - `ChaosEngine.loadLesson` clears the world. Saving after a lesson restores the lesson scene, not the pre-lesson balls. Do not drop the lesson step to make object counts easier.

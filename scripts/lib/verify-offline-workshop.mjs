@@ -88,9 +88,13 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir, p
   try {
     const start = await ctx.newPage(),
       errors = [],
+      consoleErrors = [],
       sources = [];
     const watch = (q) => {
       q.on('pageerror', (e) => errors.push(e.message));
+      q.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text());
+      });
       q.on('response', (r) => {
         if (r.fromServiceWorker()) sources.push(new URL(r.url()).pathname);
       });
@@ -302,7 +306,9 @@ export async function verifyOfflineWorkshop(home, { url, record, shot, outDir, p
         sources.some((s) => s === new URL(host.url).pathname),
       { distinct: [...new Set(sources)].length },
     );
-    record('no-runtime-errors', !errors.length, errors);
+    record('no-runtime-errors', !errors.length && !consoleErrors.length, {
+      pageErrors:errors.length,consoleErrors:consoleErrors.length,pages:errors,console:consoleErrors
+    });
     fs.writeFileSync(
       path.join(outDir, 'offline-release.json'),
       JSON.stringify(

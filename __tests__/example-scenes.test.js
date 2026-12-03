@@ -174,9 +174,9 @@ describe('Built-in example scenes', () => {
 });
 
 const rubeMachines = [
-  ['cinder-foundry', 'Cinder Foundry', ['ramp','dominos','seesaw','conveyor','piston','elevator','wrecking','hatch','cannon','blast']],
-  ['orbital-bloom', 'Orbital Bloom', ['funnel','fan','orbit','portal','magnet','tripwire','wheel','trampoline','catapult','fireworks']],
-  ['tidal-lock', 'Tidal Lock', ['cam','parachute','spring','flipper','pulley','rail','zipline','winch','basket','tide']]
+  ['cinder-foundry', 'Cinder Foundry', ['ramp','dominos','transfer','seesaw','conveyor','chute','trigger','cannon','charge','blast']],
+  ['orbital-bloom', 'Orbital Bloom', ['funnel','rail','portal','trampoline','tripwire','wheel','magnet','chute','ignition','fireworks']],
+  ['tidal-lock', 'Tidal Lock', ['ramp','pendulum','pearl','sluice','spillway','conveyor','funnel','gravity','basket','tide']]
 ];
 
 function advanceExample(api, frames, stopAfter) {
@@ -189,9 +189,20 @@ function advanceExample(api, frames, stopAfter) {
   })()`);
 }
 
+const machineSizes = [{width:1280,height:800}, {width:390,height:664}];
+const chainTimeout = 1320;
+
+function loadMachine(api, id) {
+  const slot = api.window.document.getElementById('save-slot');
+  slot.value = 'example:' + id;
+  api.click('btn-load');
+  api.click('save-accept');
+  return slot;
+}
+
 describe('Rube Goldberg example machines', () => {
   it.each(rubeMachines)('completes %s five times through LOAD on desktop and phone', (id, name, stages) => {
-    for (const size of [{width:1280,height:800}, {width:390,height:664}]) {
+    for (const size of machineSizes) {
       const api = gameHarness({}, size);
       const timings = [];
       api.click('btn-blackhole');
@@ -204,7 +215,7 @@ describe('Rube Goldberg example machines', () => {
         api.click('save-accept');
         expect(api.feedback()).toContain(`LOADED ${name.toUpperCase()}`);
         expect(api.window.ChaosEngine.getState().paused).toBe(false);
-        const progress = advanceExample(api, 1320, stages.length);
+        const progress = advanceExample(api, chainTimeout, stages.length);
         expect(progress.milestones.map(stage => stage.id), JSON.stringify(progress)).toEqual(stages);
         expect(progress.finale).toBe(true);
         const times = progress.milestones.map(stage => stage.ms);
@@ -222,27 +233,69 @@ describe('Rube Goldberg example machines', () => {
     }
   }, 30000);
 
-  it('resumes a saved foundry during the lit fuse and clears its progress with the scene', () => {
-    const api = gameHarness();
-    const slot = api.window.document.getElementById('save-slot');
-    slot.value = 'example:cinder-foundry';
-    api.click('btn-load');
-    api.click('save-accept');
-    const before = advanceExample(api, 521, 10);
-    expect(before.active).toBe('blast');
-    expect(before.milestones).toHaveLength(9);
+  it.each([
+    ['cinder-foundry', 'conveyor', 4],
+    ['cinder-foundry', 'return chute', 5],
+    ['orbital-bloom', 'trampoline', 3],
+    ['orbital-bloom', 'launch chute', 7],
+    ['tidal-lock', 'wrecking-ball', 1],
+    ['tidal-lock', 'spillway', 4]
+  ])('fails %s at the missing %s on both layouts', (id, part, completed) => {
+    const stages = rubeMachines.find(machine => machine[0] === id)[2];
+    for (const size of machineSizes) {
+      const api = gameHarness({}, size);
+      loadMachine(api, id);
+      expect(api.run(`(() => {
+        const name = ${JSON.stringify(part)};
+        const body = Composite.allBodies(world).find(b => b.label === name || b.render?.type === name);
+        return body && eraseBodyAt(body.position) && !Composite.bodySet(world).has(body);
+      })()`)).toBe(true);
+      const result = advanceExample(api, chainTimeout, stages.length);
+      expect(result.elapsedMs).toBe(22000);
+      expect(result.finale).toBe(false);
+      expect(result.milestones.map(stage => stage.id)).toEqual(stages.slice(0, completed));
+      // Check the live observations too. An ordered UI alone could hide a
+      // downstream tool that still ran after an earlier checkpoint failed.
+      expect(api.run(`exampleMachine.ledger.slice(${completed}).map(witness => witness.reached)`))
+        .toEqual(Array(stages.length - completed).fill(false));
+      expect(api.errors).toEqual([]);
+      api.window.close();
+    }
+  }, 30000);
 
-    slot.value = '1';
-    api.click('btn-save');
-    expect(api.feedback()).toContain('SAVED TO SLOT 1');
-    api.click('btn-load');
-    api.click('save-accept');
-    expect(api.feedback()).toContain('LOADED SLOT 1');
-    expect(api.window.ChaosEngine.getExampleProgress()).toEqual(before);
-    expect(advanceExample(api, 180, 10).finale).toBe(true);
-    api.click('btn-clear');
-    api.click('btn-clear');
-    expect(api.window.ChaosEngine.getExampleProgress()).toBeNull();
-    expect(api.errors).toEqual([]);
+  it.each([
+    ['cinder-foundry', 9, 'blast', 'pendingPhysicsActions.some(action => action.kind === "bomb")'],
+    ['orbital-bloom', 9, 'fireworks', 'rocketBodies.length === 5 && rocketBodies.every(rocket => Number.isFinite(rocket.fireworkFuseMs))'],
+    ['tidal-lock', 9, 'tide', 'hatches.length === 3 && hatches.every(entry => entry.body.hatchOpen)']
+  ])('restores %s and its in-flight machinery after a page reload', (id, checkpoint, active, inFlight) => {
+    for (const size of machineSizes) {
+      const api = gameHarness({}, size);
+      const slot = loadMachine(api,id);
+      const before = advanceExample(api, chainTimeout, checkpoint);
+      expect(before.active).toBe(active);
+      expect(before.milestones).toHaveLength(checkpoint);
+      expect(api.run(inFlight)).toBe(true);
+
+      slot.value = '2';
+      api.click('btn-save');
+      expect(api.feedback()).toContain('SAVED TO SLOT 2');
+      const saved = api.window.localStorage.getItem('chaos-engine-save-2');
+      expect(saved).toBeTruthy();
+      expect(api.window.localStorage.getItem('chaos-engine-save-1')).toBeNull();
+      const reloaded = gameHarness({'chaos-engine-save-2':saved}, size);
+      reloaded.window.document.getElementById('save-slot').value = '2';
+      reloaded.click('btn-load');
+      reloaded.click('save-accept');
+      expect(reloaded.feedback()).toContain('LOADED SLOT 2');
+      expect(reloaded.window.ChaosEngine.getExampleProgress()).toEqual(before);
+      expect(reloaded.run(inFlight)).toBe(true);
+      expect(advanceExample(reloaded, 180, 10).finale).toBe(true);
+      reloaded.click('btn-clear');
+      reloaded.click('btn-clear');
+      expect(reloaded.window.ChaosEngine.getExampleProgress()).toBeNull();
+      expect([...api.errors,...reloaded.errors]).toEqual([]);
+      api.window.close();
+      reloaded.window.close();
+    }
   });
 });

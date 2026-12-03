@@ -849,8 +849,8 @@ globalThis.ChaosPhysics = (() => {
     reservePairs(engine, engine.renderRecords.length * 8);
 
     record.machineTiming = Boolean(body.render.machineUnits);
-    record.kinematic = body.isStatic && (body.isExampleKinematic === true ||
-      (record.machineTiming && machineActuators.has(body.render.machineShape?.kind ?? body.label)));
+    record.kinematic = body.isStatic && record.machineTiming &&
+      machineActuators.has(body.render.machineShape?.kind ?? body.label);
     const type = record.kinematic ? rapier.RigidBodyType.KinematicPositionBased
       : body.isStatic ? rapier.RigidBodyType.Fixed : rapier.RigidBodyType.Dynamic;
     const desc = new rapier.RigidBodyDesc(type)

@@ -1271,7 +1271,7 @@ canvas#game.world-overlay { position:relative; background:transparent; }
     <button class="tool-btn" data-tool="rail" style="color:#67e8ff;" title="Tap a loose part, then a destination to lock it onto a finite sliding rail; tap the rider to release" aria-label="Guide a loose part along a finite sliding rail or release it"><span class="icon">═</span>Rail</button>
     <button class="tool-btn" data-tool="sieve" style="color:#a7f3d0;" title="Tap the canvas to place a size-sorting sieve; tap it to cycle the opening" aria-label="Place a physical size-sorting sieve or cycle its opening"><span class="icon">▔◇▔</span>Sieve</button>
     <button class="tool-btn" data-tool="winch" style="color:#ffd166;" title="Tap a loose part, then an anchor point to suspend it; tap the spool to reel in or out" aria-label="Suspend a loose part from a powered winch and reel it in or out"><span class="icon">◉</span>Winch</button>
-    <button class="tool-btn" data-tool="tripwire" style="color:#ff5fd7;" title="Tap two points to stretch a launch tripwire; tap the beam to reverse its kick" aria-label="Place a launch tripwire or reverse its kick direction"><span class="icon">⚡</span>Tripwire</button>
+    <button class="tool-btn" data-tool="tripwire" style="color:#ff5fd7;" title="Tap two points to place a tripwire. Reselect Tripwire for contact outputs." aria-label="Place a launch tripwire. Reselect Tripwire to choose a contact output."><span class="icon">⚡</span>Tripwire</button>
     <button class="tool-btn" data-tool="ratchet" style="color:#ffd166;" title="Tap a part to cycle clockwise-only rotation, counter-clockwise-only, then off" aria-label="Ratchet a part through clockwise-only, counter-clockwise-only, and free rotation"><span class="icon">⥁</span>Ratchet</button>
     <button class="tool-btn" data-tool="breaklink" style="color:#ffc857;" title="Tap two parts to join them with a weak link that snaps when overstretched; Snip cuts it early" aria-label="Breaklink two parts with a physical link that snaps under tension"><span class="icon">⛓</span>Breaklink</button>
     <button class="tool-btn" data-tool="damper" style="color:#0abdc6;" title="Tap two parts to slow their approach and separation without a spring; Snip disconnects them" aria-label="Connect two parts with a passive shock absorber"><span class="icon">⊣⊢</span>Damper</button>
@@ -1412,7 +1412,7 @@ function registerMachineCollision(body, originalPhaseFilter) {
   if (originalPhaseFilter?.category === 1) originalPhaseFilter.category = machineCollisionCategory;
 }
 let machineViewport = null;
-let exampleMachine = null, exampleMachineArt = null;
+let exampleMachine = null, exampleMachineArt = null, legacyExampleViewport = null;
 function resize() {
   const compact = Boolean(exampleMachine) && innerWidth <= 600 && innerHeight <= 740;
   if (app.classList.contains('compact-example') !== compact) {
@@ -2761,7 +2761,9 @@ function resetWinchSelection(silent = false) {
 }
 
 function resetTripwireSelection(silent = false) {
-  tripwireStart = null;
+  tripwireStart = tripwireTarget = null;
+  tripwireMode = 0;
+  updateTripwireButton();
   if (!silent) return;
   clearTimeout(tripwireFeedbackTimer);
   const feedback = document.getElementById('tripwire-feedback');
@@ -2859,6 +2861,13 @@ document.querySelectorAll('.tool-btn').forEach(btn => {
       updateRocketButton();
       playSound(rocketKind === 'classic' ? 620 : rocketKind === 'shuttle' ? 480 : 880, 0.08, 'square', 0.06);
       haptic([6]);
+      return;
+    }
+    if (tool === 'tripwire' && currentTool === 'tripwire' && btn.classList.contains('active')) {
+      tripwireStart = tripwireTarget = null;
+      tripwireMode = (tripwireMode + 1) % TRIPWIRE_MODES.length;
+      updateTripwireButton();
+      showTripwireFeedback('TRIPWIRE • ' + TRIPWIRE_MODES[tripwireMode].label.toUpperCase());
       return;
     }
     if (tool === 'rotate' && currentTool === 'rotate' && btn.classList.contains('active')) {
@@ -3725,7 +3734,7 @@ function drawFireworkRocket(ctx, color, thrusting) {
 
 function drawRocketSprite(ctx, b, color) {
   const kind = normalizeRocketKind(b.render?.rocketKind);
-  const thrusting = !b.isSleeping && !b.exampleParked;
+  const thrusting = !b.isSleeping && (!b.fireworkFlight || b.fireworkFuseMs !== undefined);
   if (kind === 'shuttle') drawShuttleRocket(ctx, color, thrusting);
   else if (kind === 'firework') drawFireworkRocket(ctx, color, thrusting);
   else drawClassicRocket(ctx, color, thrusting);
@@ -4041,8 +4050,8 @@ function createRagdoll(x, y) {
 
 // ── BOMB EXPLOSION ──
 function explodeBomb(bomb) {
-  const random = exampleMachine && Number.isInteger(bomb.exampleBlastSeed)
-    ? createExampleRandom(bomb.exampleBlastSeed) : Math.random;
+  const random = Number.isInteger(bomb.blastSeed) ? createExampleRandom(bomb.blastSeed) : Math.random;
+  bomb.detonated = true;
   const pos = bomb.position;
   const radius = 150;
   const force = 0.08;
@@ -4085,8 +4094,8 @@ function explodeBomb(bomb) {
     const dy = b.position.y - pos.y;
     const dist = Math.sqrt(dx*dx + dy*dy);
     if (dist < chainRadius) {
-      if (exampleMachine && Number.isFinite(b.exampleFuse)) {
-        schedulePhysicsAction('bomb', { body:b, dueAtExampleFrame:exampleMachine.clock + b.exampleFuse });
+      if (Number.isFinite(b.chainFuseMs)) {
+        schedulePhysicsAction('bomb', {body:b, dueAtPhysicsMs:engine.timing.timestamp + b.chainFuseMs});
       } else {
         const delay = 120 + random() * 100; // 120-220ms stagger
         schedulePhysicsAction('bomb', { body:b }, delay);
@@ -4674,7 +4683,7 @@ function drawClearVortex(timestamp) {
 }
 
 function finishClear(playFeedback = true) {
-  exampleMachine = exampleMachineArt = null;
+  exampleMachine = exampleMachineArt = legacyExampleViewport = null;
   setMachineViewport(null);
   clearAnimating = false;
   clearVortex = null;
@@ -9465,7 +9474,7 @@ function getPinwheelKick(direction = 1) {
   };
 }
 
-function createPinwheelAssembly(position) {
+function createPinwheelAssembly(position, angularSpeed = PINWHEEL_KICK_SPEED * 0.34) {
   const partOptions = {
     chamfer:{ radius:PINWHEEL_ARM_WIDTH / 2 },
     friction:0.32,
@@ -9490,7 +9499,7 @@ function createPinwheelAssembly(position) {
   body.isPinwheel = true;
   body.pinwheelNextDirection = -1;
   body.material = 'metal';
-  Body.setAngularVelocity(body, PINWHEEL_KICK_SPEED * 0.34);
+  Body.setAngularVelocity(body, angularSpeed);
 
   const constraint = Constraint.create({
     pointA:{ x:position.x, y:position.y },
@@ -9808,7 +9817,7 @@ function fireCannon(cannon) {
   markSpawnPop(ball, cannon.cannonFiredAt);
   Composite.add(world, ball);
   addCannonBurst(shot);
-  showCannonFeedback('CANNON FIRED!');
+  if (!exampleMachine) showCannonFeedback('CANNON FIRED!');
   playSound(150, 0.12, 'square', 0.095);
   playSound(520, 0.06, 'triangle', 0.05);
   haptic([12, 18, 8]);
@@ -10069,10 +10078,11 @@ function addHatchBurst(entry, opening) {
 function toggleHatch(entry) {
   const opening = entry.targetAngle === 0;
   entry.targetAngle = opening ? entry.direction * Math.PI / 2 : 0;
+  if (opening && entry.openUpward) entry.targetAngle *= -1;
   entry.body.hatchTargetAngle = entry.targetAngle;
   entry.body.hatchOpen = opening;
   addHatchBurst(entry, opening);
-  showHatchFeedback(opening ? 'HATCH OPENING • DROP!' : 'HATCH CLOSING');
+  if (!exampleMachine) showHatchFeedback(opening ? 'HATCH OPENING • DROP!' : 'HATCH CLOSING');
   playSound(opening ? 360 : 620, 0.1, 'square', 0.065);
   haptic(opening ? [8, 10, 8] : [7]);
   return { ...entry, placed:false, opening };
@@ -12123,6 +12133,7 @@ function findTripwireAt(pos, radius = TRIPWIRE_TOUCH_RADIUS) {
 
 function removeTripwire(entry, point, silent = false) {
   tripwires = tripwires.filter(candidate => candidate !== entry);
+  if (tripwireTarget?.entry === entry) tripwireTarget = null;
   if (!silent) {
     addTripwireBurst(point, null, '#aaaaaa');
     showTripwireFeedback('TRIPWIRE: ERASED', '#aaaaaa');
@@ -12137,10 +12148,63 @@ function eraseTripwireAt(pos) {
   return match ? removeTripwire(match.entry, match.point) : false;
 }
 
+const TRIPWIRE_MODES = [
+  {kind:'kick',label:'Tripwire'}, {kind:'cannon',label:'Fire Cannon'}, {kind:'bomb',label:'Light Fuse'},
+  {kind:'hatch',label:'Open Hatch'}, {kind:'gravity',label:'Moon Switch'}, {kind:'fireworks',label:'Fireworks'}
+];
+let tripwireMode = 0, tripwireTarget = null;
+const tripwireButton = document.querySelector('[data-tool="tripwire"]');
+const tripwireButtonLabel = tripwireButton.lastChild;
+
+function updateTripwireButton() {
+  tripwireButtonLabel.textContent = TRIPWIRE_MODES[tripwireMode].label;
+}
+
+function configureTripwireOutput(entry) {
+  const {kind,label} = TRIPWIRE_MODES[tripwireMode];
+  if (kind === 'gravity' || kind === 'fireworks') {
+    entry.output = kind === 'gravity' ? {kind,planet:'Moon'} : {
+      kind,
+      x:Math.max(112,Math.min(canvas.width-112,(entry.start.x+entry.end.x)/2)),
+      y:Math.max(108,Math.min(canvas.height-36,(entry.start.y+entry.end.y)/2))
+    };
+    entry.fired = false;
+    showTripwireFeedback('TRIPWIRE ARMED • ' + label.toUpperCase());
+  } else {
+    tripwireTarget = {entry,kind};
+    showTripwireFeedback('TAP A ' + (kind === 'bomb' ? 'BOMB' : kind.toUpperCase()));
+  }
+}
+
+function pickTripwireTarget(pos) {
+  const {entry,kind} = tripwireTarget;
+  const body = kind === 'cannon' ? findCannonAt(pos) : kind === 'hatch' ? findHatchAt(pos)?.body :
+    Matter.Query.point(Composite.allBodies(world),pos).find(candidate => candidate.isBomb);
+  if (!body) return false;
+  entry.output = kind === 'hatch' ? {kind,bodies:[body]} : {kind,body};
+  entry.fired = false;
+  entry.cooldowns.clear();
+  tripwireTarget = null;
+  showTripwireFeedback('TRIPWIRE ARMED • ' + TRIPWIRE_MODES[tripwireMode].label.toUpperCase());
+  return true;
+}
+
 function placeOrReverseTripwireAt(pos) {
+  if (tripwireTarget) return pickTripwireTarget(pos);
   if (!tripwireStart) {
     const existing = findTripwireAt(pos);
     if (existing) {
+      if (tripwireMode) {
+        configureTripwireOutput(existing.entry);
+        return 'configured';
+      }
+      if (existing.entry.output) {
+        delete existing.entry.output;
+        delete existing.entry.fired;
+        existing.entry.cooldowns.clear();
+        showTripwireFeedback('TRIPWIRE RESTORED • KICK');
+        return 'configured';
+      }
       existing.entry.direction *= -1;
       existing.entry.cooldowns.clear();
       const kick = {
@@ -12193,7 +12257,69 @@ function placeOrReverseTripwireAt(pos) {
   playSound(640, 0.11, 'square', 0.055);
   playSound(980, 0.14, 'triangle', 0.045);
   haptic([6, 7, 9]);
+  if (tripwireMode) configureTripwireOutput(entry);
   return entry;
+}
+
+const FIREWORK_COLORS = ['#ffc766','#ff85d9','#e5dcff','#9abaff','#75f2ed'];
+
+function loadFireworkVolley(x,y) {
+  return FIREWORK_COLORS.map((color,index) => {
+    const spread = index - 2;
+    const rocket = createRocket(x + spread * 30,y,'firework');
+    Body.setRenderColor(rocket,color);
+    rocket.fireworkFlight = true;
+    rocket.fireworkHeading = spread * 0.055;
+    Composite.add(world,rocket);
+    rocketBodies.push(rocket);
+    return rocket;
+  });
+}
+
+function launchFireworkVolley(output) {
+  output.shots ??= loadFireworkVolley(output.x,output.y);
+  for (let i = 0; i < output.shots.length; i++) {
+    const rocket = output.shots[i];
+    if (Composite.get(world,rocket.id,'body') !== rocket) continue;
+    rocket.fireworkFuseMs = engine.timing.timestamp + 570 + Math.abs(i - 2) * 145;
+    Matter.Sleeping.set(rocket,false);
+  }
+}
+
+function burstFirework(rocket) {
+  const {x,y} = rocket.position;
+  for (let i = 0; i < 124; i++) {
+    const angle = i * 2.399963229728653;
+    const speed = (i < 72 ? 5.6 : 3.1) + (i % 9) * 0.19;
+    particles.emit(x,y,Math.cos(angle)*speed,Math.sin(angle)*speed,1.1 + (i%7)*0.09,
+      i % 5 === 0 ? '#fff1ff' : rocket.render.color,i < 72 ? 3.6 : 2.4);
+  }
+  explosions.push({x,y,r:4,maxR:120,alpha:0.55,isBirthRing:true});
+  rocket.fireworkBurst = true;
+  Composite.remove(world,rocket);
+  playSound(520,0.18,'triangle',0.08);
+}
+
+function activateTripwireOutput(output) {
+  switch (output.kind) {
+    case 'cannon':
+      if (Composite.get(world,output.body.id,'body') === output.body) output.shot = fireCannon(output.body).ball;
+      break;
+    case 'bomb':
+      if (Composite.get(world,output.body.id,'body') === output.body) explodeBomb(output.body);
+      break;
+    case 'hatch':
+      for (const entry of hatches) {
+        if (output.bodies.includes(entry.body) && !entry.body.hatchOpen) toggleHatch(entry);
+      }
+      break;
+    case 'gravity':
+      setSandboxGravityImmediately(output.planet,gravityPresets[output.planet.toLowerCase()]);
+      break;
+    case 'fireworks':
+      launchFireworkVolley(output);
+      break;
+  }
 }
 
 function updateTripwires() {
@@ -12201,16 +12327,26 @@ function updateTripwires() {
   const dynamicBodies = Composite.allBodies(world).filter(body =>
     !body.isStatic && body.label !== 'wall' && !body.isTarget
   );
+  const liveBodies = Composite.bodySet(world);
   tripwires.forEach(entry => {
+    if (entry.fired || tripwireTarget?.entry === entry) return;
     entry.cooldowns.forEach((frames, bodyId) => {
       if (frames <= 1) entry.cooldowns.delete(bodyId);
       else entry.cooldowns.set(bodyId, frames - 1);
     });
     dynamicBodies.forEach(body => {
-      if (entry.cooldowns.has(body.id) || !matchesExampleField(entry, body)) return;
+      if (entry.cooldowns.has(body.id) || body.isSensor || !liveBodies.has(body)) return;
       const previous = body.positionPrev || body.position;
       const contact = getTripwireCrossing(previous, body.position, entry.start, entry.end);
       if (!contact.crossed) return;
+      if (entry.output) {
+        if (entry.fired) return;
+        entry.fired = true;
+        activateTripwireOutput(entry.output);
+        addTripwireBurst(contact.point, null);
+        if (!exampleMachine) showTripwireFeedback('TRIPWIRE FIRED • ' + entry.output.kind.toUpperCase());
+        return;
+      }
       const velocity = getTripwireKickVelocity(body.velocity, entry.geometry, entry.direction);
       Body.setVelocity(body, velocity);
       Body.setAngularVelocity(body, body.angularVelocity + entry.direction * 0.09);
@@ -12221,7 +12357,7 @@ function updateTripwires() {
         y:entry.geometry.normal.y * entry.direction
       };
       addTripwireBurst(contact.point, kick);
-      showTripwireFeedback(`TRIPWIRE FIRED • ${getTripwireDirectionName(entry)}`);
+      if (!exampleMachine) showTripwireFeedback(`TRIPWIRE FIRED • ${getTripwireDirectionName(entry)}`);
       playSound(900 + Math.random() * 160, 0.08, 'sawtooth', 0.06);
       haptic([8, 5, 10]);
     });
@@ -12912,7 +13048,6 @@ Events.on(engine, 'beforeUpdate', updateCams);
 
 function drawCamLabels() {
   cams.forEach(body => {
-    if (exampleMachine && body.collisionFilter.category > machineCollisionCategory) return;
     ctx.save();
     ctx.fillStyle = '#dffcff';
     ctx.font = '14px VT323';
@@ -20012,6 +20147,43 @@ function drawTripwires(timestamp) {
       ctx.fillRect(point.x - 2, point.y - 3, 4, 6);
     });
 
+    if (entry.output) {
+      const output = entry.output;
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = entry.fired ? '#ffe8ae' : '#91c9d2';
+      ctx.globalAlpha = entry.fired ? 0.62 : 0.32;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (output.body && Composite.get(world,output.body.id,'body') === output.body) {
+        ctx.moveTo(midpoint.x,midpoint.y);
+        ctx.lineTo(output.body.position.x,output.body.position.y);
+      }
+      if (output.bodies) {
+        for (const gate of output.bodies) {
+          if (Composite.get(world,gate.id,'body') !== gate) continue;
+          ctx.moveTo(midpoint.x,midpoint.y);
+          ctx.lineTo(gate.position.x,gate.position.y);
+        }
+      }
+      if (output.kind === 'fireworks') {
+        ctx.moveTo(midpoint.x,midpoint.y);
+        ctx.lineTo(midpoint.x,output.y + 13);
+        ctx.lineTo(output.x,output.y + 13);
+      }
+      ctx.stroke();
+      ctx.fillStyle = entry.fired ? '#fff1b7' : '#83d9e3';
+      ctx.globalAlpha = 1;
+      ctx.fillRect(midpoint.x - 5,midpoint.y - 5,10,10);
+      if (output.kind === 'fireworks') {
+        for (let i = 0; i < 5; i++) {
+          const spread = i - 2;
+          ctx.fillStyle = FIREWORK_COLORS[i];
+          ctx.fillRect(output.x + spread * 30 - 10,output.y + 24,20,10);
+        }
+      }
+      ctx.restore();
+      return;
+    }
     const arrowStart = { x:midpoint.x - kick.x * 11, y:midpoint.y - kick.y * 11 };
     const arrowEnd = { x:midpoint.x + kick.x * 24, y:midpoint.y + kick.y * 24 };
     ctx.globalAlpha = 1;
@@ -20182,7 +20354,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
   for (const b of balloons) {
     if (b.isStatic) continue;
     const lift = -0.0008 - engine.gravity.y * b.mass * 0.0012;
-    const drift = Math.sin(timestamp / 800 + b.position.x * 0.01) * 0.00005;
+    const drift = Math.sin(engine.timing.timestamp / 800 + b.position.x * 0.01) * 0.00005;
     Body.applyForceXY(b, b.position, drift, lift);
   }
 
@@ -20264,11 +20436,14 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
   // Rocket thrust
   rocketBodies = rocketBodies.filter(r => {
     if (!Composite.get(world, r.id, 'body')) return false;
-    if (!r.isSleeping) {
-      Body.applyForce(r, r.position, {
-        x: Math.sin(r.angle) * 0.002,
-        y: -Math.cos(r.angle) * 0.002
-      });
+    if (!paused && r.fireworkFuseMs <= engine.timing.timestamp) {
+      burstFirework(r);
+      return false;
+    }
+    if (!r.isSleeping && (!r.fireworkFlight || r.fireworkFuseMs !== undefined)) {
+      const thrust = r.fireworkFlight ? 0.00119 : 0.002;
+      const heading = r.fireworkHeading ?? r.angle;
+      Body.applyForceXY(r,r.position,Math.sin(heading) * thrust,-Math.cos(heading) * thrust);
     }
     return true;
   });
@@ -20288,7 +20463,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
   // Portal teleportation
   if (portals.length === 2) {
     // Decay cooldowns
-    if (wallTick) portalCooldowns.forEach((val, key) => {
+    if (!paused) portalCooldowns.forEach((val, key) => {
       if (val <= 0) portalCooldowns.delete(key);
       else portalCooldowns.set(key, val - 1);
     });
@@ -20299,7 +20474,6 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
       if (portalCooldowns.has(b.id)) return;
       for (let pi = 0; pi < 2; pi++) {
         const portal = portals[pi];
-        if (!matchesExampleField(portal, b)) continue;
         const other = portals[portal.partner];
         const dx = b.position.x - portal.x;
         const dy = b.position.y - portal.y;
@@ -20310,6 +20484,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
           // Preserve velocity direction but add a small outward push
           const speed = Math.sqrt(b.velocity.x*b.velocity.x + b.velocity.y*b.velocity.y);
           Body.setVelocity(b, { x: b.velocity.x * 1.1, y: b.velocity.y * 1.1 });
+          if (exampleMachine) b.lastPortalExit = other;
           portalCooldowns.set(b.id, 30); // cooldown to prevent ping-pong
           // Teleport particles at exit
           for (let i = 0; i < 10; i++) {
@@ -20494,7 +20669,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
       const allFanBodies = Matter.Query.region(world, x - range * 0.6, y - range, x + range * 0.6, y);
       for (let i = 0; i < allFanBodies.length; i++) {
         const b = allFanBodies[i];
-        if (b.isStatic || !matchesExampleField(fan, b)) continue;
+        if (b.isStatic) continue;
         const dx = b.position.x - fan.position.x;
         const dy = b.position.y - fan.position.y;
         if (dy >= 0 || dy <= -fan.fanRange || Math.abs(dx) >= fan.fanRange * 0.6) continue;
@@ -20518,7 +20693,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
     const { x, y } = mag.body.position;
     const candidates = Matter.Query.region(world, x - 150, y - 150, x + 150, y + 150);
     for (const b of candidates) {
-      if (b.isStatic || !matchesExampleField(mag.body, b)) continue;
+      if (b.isStatic) continue;
       const dx = x - b.position.x, dy = y - b.position.y;
       const distanceSquared = dx * dx + dy * dy;
       if (distanceSquared > 100 && distanceSquared < 22500) {
@@ -20682,7 +20857,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
     updateZiplines(stepScale);
     updateRails();
     updateRatchets();
-    if (exampleMachine) ChaosRubeMachines.tick(exampleMachine, RUBE_TOOLS, stepScale);
+    if (exampleMachine) ChaosRubeMachines.tick(exampleMachine, RUBE_VIEW, stepScale);
   }
   engine.forceScale = 1;
 }
@@ -20827,7 +21002,7 @@ function loop(timestamp) {
 
   const allBodies = Composite.allBodies(world);
   let objectCount = 0;
-  for (const body of allBodies) if (!body.isStatic || body.isAnchored || body.exampleParked) objectCount++;
+  for (const body of allBodies) if (!body.isStatic || body.isAnchored) objectCount++;
   if (objectCount !== renderedObjectCount) {
     renderedObjectCount = objectCount;
     objectCountDisplay.textContent = objectCount;
@@ -20852,7 +21027,7 @@ function loop(timestamp) {
     drawConstraints();
   } else drawCanvasBackdrop(allBodies, timestamp, dt, trailStride);
 
-  if (exampleMachineArt) ChaosRubeMachines.backdrop(ctx, exampleMachine, exampleMachineArt);
+  if (exampleMachineArt) ChaosRubeMachines.backdrop(ctx, exampleMachineArt);
 
   // Magnet field lines
   magnets.forEach(mag => {
@@ -22036,7 +22211,7 @@ function runPendingPhysicsActions(now) {
   let waiting = 0;
   for (let i = 0; i < count; i++) {
     const action = queue[i];
-    if (action.dueAtExampleFrame === undefined ? action.dueAt > now : action.dueAtExampleFrame > exampleMachine?.clock) {
+    if (action.dueAtPhysicsMs === undefined ? action.dueAt > now : paused || action.dueAtPhysicsMs > engine.timing.timestamp) {
       queue[waiting++] = action;
       continue;
     }
@@ -22093,7 +22268,7 @@ function withExampleRandom(seed, fn) {
   finally { Math.random = original; }
 }
 
-function applyExampleGravity(name, value) {
+function setSandboxGravityImmediately(name, value) {
   gravityTarget = value;
   gravityAngle = 0;
   engine.gravity.x = 0;
@@ -22115,7 +22290,7 @@ function spawnToolAt(tool, x, y, vx = 0, vy = 0) {
 function buildKineticCascade() {
   const width = canvas.width, height = canvas.height;
   const y = height * 0.52;
-  applyExampleGravity('Earth', 1);
+  setSandboxGravityImmediately('Earth', 1);
   placeOrFlipRampAt({ x: width * 0.16, y: y - 20 });
   const starter = spawnToolAt('ball', width * 0.09, y - 90, 3.4, 0.3);
   if (starter) {
@@ -22137,7 +22312,7 @@ function buildKineticCascade() {
 function buildHaloGarden() {
   const width = canvas.width, height = canvas.height;
   const cx = width * 0.5, cy = height * 0.46;
-  applyExampleGravity('Moon', 0.166);
+  setSandboxGravityImmediately('Moon', 0.166);
   spawnToolAt('magnet', cx, cy);
   placePortal(width * 0.18, cy);
   placePortal(width * 0.82, cy);
@@ -22164,7 +22339,7 @@ function buildWreckDeck() {
   const width = canvas.width, height = canvas.height;
   const cx = width * 0.52;
   const baseY = height - 40;
-  applyExampleGravity('Earth', 1);
+  setSandboxGravityImmediately('Earth', 1);
   const blockW = 80, blockH = 18, gap = 1;
   for (let row = 0; row < 8; row++) {
     const y = baseY - row * (blockH + gap) - blockH / 2;
@@ -22187,235 +22362,117 @@ function buildWreckDeck() {
   spawnToolAt('ice', width * 0.38, baseY - 30);
 }
 
-// Showcase chambers share walls and ordinary player pieces, with their own
-// collision categories so a spent load cannot interfere with the next station.
-function matchesExampleField(source, body) {
-  const group = source.exampleFieldGroup;
-  return !group || body.collisionFilter.category === group || body.collisionFilter.category === 1;
-}
-
-let rubeStationCategory = 0;
-function scopeRubeBody(body) {
-  body.collisionFilter.category = rubeStationCategory;
-  body.collisionFilter.mask = rubeStationCategory | 3;
-  return body;
-}
-
-function addRubeBody(body) {
-  Composite.add(world, scopeRubeBody(body));
-  return body;
-}
-
-function rubeBurst(position, color, white, count, life, blast = false) {
-  for (let i = 0; i < count; i++) {
-    const angle = i * 2.399963229728653;
-    const speed = 0.8 + (i % 11) * 0.53;
-    const vx = Math.cos(angle) * speed, vy = Math.sin(angle) * speed;
-    const sparkle = i % 5 === 0;
-    particles.emit(position.x, position.y, vx, vy, life * (0.78 + (i % 9) * 0.045),
-      sparkle ? white : color, sparkle ? 4.5 : 3.3, blast ? ChaosParticles.CONFETTI : ChaosParticles.NORMAL);
-  }
-  if (blast) explosions.push({x:position.x, y:position.y, r:8, maxR:95, alpha:0.78});
-}
-
 const RUBE_TOOLS = {
   Body, Bodies,
-  beginStation(index) { rubeStationCategory = 1 << (index + 3); },
-  endStation() { rubeStationCategory = 0; },
-  add:addRubeBody,
-  spawn(tool, x, y) {
-    const body = scopeRubeBody(spawnToolAt(tool, x, y));
-    if (body.isFan || body.isMagnet) body.exampleFieldGroup = rubeStationCategory;
-    return body;
-  },
-  gravity:applyExampleGravity,
-  note(index) { playSound(330 * Math.pow(2, index / 8), 0.08, 'sine', 0.075); },
-  finish(station, color) {
-    rubeBurst(station, color, '#fff5db', 46, 1.45);
-    playSound(660, 0.42, 'sine', 0.09);
-    playSound(990, 0.38, 'triangle', 0.075);
-    playSound(1320, 0.3, 'sine', 0.055);
-  },
-  burst:rubeBurst,
+  add(body) { Composite.add(world, body); return body; },
   has(body) { return Composite.get(world, body.id, 'body') === body; },
-  remove(body) { Composite.remove(world, body); },
-  ramp(position, direction) {
-    const body = addRubeBody(createRampBody(position, direction));
-    ramps.push(body);
-    return body;
+  gravity:setSandboxGravityImmediately,
+  domino(x,y,index) { return this.add(createDominoRunBody({x,y,angle:0},index)); },
+  seesaw(x,y) {
+    spawnToolAt('seesaw',x,y);
+    return seesaws[seesaws.length - 1].plank;
   },
-  domino(point, index) { return addRubeBody(createDominoRunBody({...point, angle:0}, index)); },
-  seesaw(position) {
-    spawnToolAt('seesaw', position.x, position.y);
-    const entry = seesaws[seesaws.length - 1];
-    scopeRubeBody(entry.pivot);
-    return scopeRubeBody(entry.plank);
+  belt(x,y,width,direction) {
+    const body = Bodies.rectangle(x,y,width,12,{
+      isStatic:true, friction:1, label:'conveyor',
+      render:{type:'conveyor',color:'#ff8800',width,height:12,dir:direction}
+    });
+    body.isConveyor = true;
+    body.conveyorDir = direction;
+    body.conveyorSpeed = 3;
+    conveyors.push(body);
+    return this.add(body);
   },
-  piston(position) {
-    const placement = {retractedX:position.x, extendedX:position.x + PISTON_TRAVEL, y:position.y, direction:1};
-    const body = createPistonBody(placement);
-    body.isExampleKinematic = true;
-    const entry = {...placement, body:addRubeBody(body), targetX:position.x};
-    pistons.push(entry);
-    return entry;
-  },
-  extend(entry) {
-    entry.targetX = entry.extendedX;
-    entry.body.pistonTargetX = entry.targetX;
-    entry.body.pistonExtended = true;
-  },
-  elevator(position, upperY) {
-    const placement = {x:position.x, lowerY:position.y, upperY};
-    const entry = {...placement, body:addRubeBody(createElevatorBody(placement)), targetY:position.y};
-    elevators.push(entry);
-    return entry;
-  },
-  raise(entry) {
-    entry.targetY = entry.upperY;
-    entry.body.elevatorTargetY = entry.targetY;
-  },
-  wrecking(anchorPoint, start) {
-    const anchor = addRubeBody(Bodies.circle(anchorPoint.x, anchorPoint.y, 7, {
-      isStatic:true, render:{type:'wrecking-anchor', color:'#ff8c65', radius:7}
-    }));
-    const ball = addRubeBody(Bodies.circle(start.x, start.y, 22, {
-      density:0.015, friction:0.3, restitution:0.2, render:{type:'wrecking-ball', color:'#a0887b', radius:22}
-    }));
-    const chain = Constraint.create({bodyA:anchor, bodyB:ball,
-      length:Math.hypot(start.x - anchorPoint.x, start.y - anchorPoint.y),
-      stiffness:0.9, damping:0.01, render:{visible:false}});
-    Composite.add(world, chain);
-    wreckingBalls.push({anchor, ball, chain});
-    return ball;
-  },
-  hatch(position) {
-    const placement = getHatchPlacement(position, canvas.width, canvas.height);
-    const entry = {...placement, body:addRubeBody(createHatchBody(placement)), targetAngle:0};
-    hatches.push(entry);
-    return entry;
-  },
-  open(entry) {
-    entry.targetAngle = entry.openAngle;
-    entry.body.hatchTargetAngle = entry.targetAngle;
-    entry.body.hatchOpen = true;
-  },
-  cannon(position) {
-    const body = addRubeBody(createCannonBody({...position, direction:1}));
+  fireworkRack:loadFireworkVolley,
+  cannon(x,y,direction) {
+    const body = this.add(createCannonBody({x,y,direction}));
     cannons.push(body);
     return body;
   },
-  fire(body) {
-    const shot = fireCannon(body);
-    scopeRubeBody(shot.ball);
-    return shot;
+  bomb(x,y,seed) {
+    const body = spawnToolAt('bomb',x,y);
+    body.blastSeed = seed;
+    body.chainFuseMs = 210 + seed % 60;
+    return body;
   },
-  blast:explodeBomb,
-  funnel(position) {
-    const entry = createFunnelAssembly(position);
+  funnel(x,y) {
+    const entry = createFunnelAssembly({x,y});
     for (const body of entry.bodies) {
-      Body.translate(body, {x:Math.sign(body.position.x - position.x) * 11, y:0});
-      addRubeBody(body);
+      Body.translate(body, {x:Math.sign(body.position.x - x) * 13, y:0});
+      this.add(body);
     }
     funnels.push(entry);
+    return entry.bodies;
   },
-  orbit(body, center, radius) {
-    orbitingBodies.set(body, {center, radius, direction:1});
-    body.isOrbiting = true;
-    Body.setVelocity(body, {x:getOrbitTargetSpeed(radius), y:0});
+  portal(x,y) {
+    placePortal(x,y);
+    return portals[portals.length - 1];
   },
-  portal(position) {
-    placePortal(position.x, position.y);
-    portals[portals.length - 1].exampleFieldGroup = rubeStationCategory;
+  trampoline(x,y,width) {
+    const body = Bodies.rectangle(x,y,width,10,{
+      isStatic:true,restitution:2,label:'trampoline',render:{type:'trampoline',color:'#00ff99',width,height:10}
+    });
+    body.isTrampoline = true;
+    return this.add(body);
   },
-  tripwire(start, end, direction) {
-    const entry = {id:nextTripwireId++, start, end, exampleFieldGroup:rubeStationCategory,
-      geometry:getTripwireGeometry(start, end), direction, cooldowns:new Map()};
+  tripwire(x1,y1,x2,y2,direction,output) {
+    const start = {x:x1,y:y1}, end = {x:x2,y:y2};
+    const entry = {id:nextTripwireId++,start,end,geometry:getTripwireGeometry(start,end),direction,cooldowns:new Map()};
+    if (output) entry.output = output;
     tripwires.push(entry);
     return entry;
   },
-  pinwheel(position) {
-    const entry = createPinwheelAssembly(position);
-    addRubeBody(entry.body);
+  pinwheel(x,y) {
+    const entry = createPinwheelAssembly({x,y}, 0);
+    Body.scale(entry.body,0.72,0.72);
+    Body.setDensity(entry.body,0.00045);
+    entry.body.render.size *= 0.72;
+    this.add(entry.body);
     Composite.add(world, entry.constraint);
     pinwheels.push(entry);
     return entry.body;
   },
-  catapult(pivot) {
-    const entry = createCatapultAssembly({pivot, direction:1});
-    addRubeBody(entry.body);
-    catapults.push(entry);
-    return entry;
-  },
-  catapultCup(entry) { return getCatapultPose(entry.pivot, entry.direction).tip; },
-  cast:fireCatapult,
-  rocket(position, color) {
-    const body = addRubeBody(createRocket(position.x, position.y, 'firework'));
-    Body.setRenderColor(body, color);
-    rocketBodies.push(body);
+  magnet(x,y,attracting) {
+    const body = spawnToolAt('magnet',x,y);
+    if (!attracting) spawnToolAt('magnet',x,y);
     return body;
   },
-  cam(position) {
-    const body = scopeRubeBody(placeOrToggleCamAt(position));
-    body.camRunning = false;
-    return body;
+  wrecking(x,y,ballX,ballY) {
+    const anchor = this.add(Bodies.circle(x,y,7,{
+      isStatic:true,render:{type:'wrecking-anchor',color:'#5ff4cd',radius:7}
+    }));
+    const ball = this.add(Bodies.circle(ballX,ballY,20,{
+      density:0.012,friction:0.28,restitution:0.12,render:{type:'wrecking-ball',color:'#49aab6',radius:20}
+    }));
+    const chain = Constraint.create({bodyA:anchor,bodyB:ball,length:Math.hypot(ballX-x,ballY-y),
+      stiffness:0.92,damping:0.016,render:{visible:false}});
+    Composite.add(world,chain);
+    wreckingBalls.push({anchor,ball,chain});
+    return ball;
   },
-  parachute(body) {
-    parachuteBodies.add(body);
-    body.isParachute = true;
-  },
-  spring(anchor, body) {
-    const distance = Math.hypot(anchor.position.x - body.position.x, anchor.position.y - body.position.y);
-    const link = Constraint.create({bodyA:anchor, bodyB:body, length:getSpringRestLength(distance),
-      stiffness:0.01, damping:0.08, render:{type:'spring'}});
-    springs.push(link);
-    Composite.add(world, link);
-  },
-  flipper(position) {
-    const entry = createFlipperAssembly(position.x, position.y, 'left');
-    addRubeBody(entry.body);
-    addRubeBody(entry.pivot);
-    Composite.add(world, entry.constraint);
-    flippers.push(entry);
-    return entry;
-  },
-  flip(entry) { entry.activeFrames = FLIPPER_ACTIVE_FRAMES; },
-  pulley(bodyA, bodyB, anchor) {
-    const length = Math.hypot(bodyA.position.x - anchor.x, bodyA.position.y - anchor.y) +
-      Math.hypot(bodyB.position.x - anchor.x, bodyB.position.y - anchor.y);
-    const link = Constraint.create({bodyA, bodyB, length, stiffness:0, damping:0, render:{type:'pulley'}});
-    link.pulleyAnchor = anchor;
-    Composite.add(world, link);
-    pulleys.push(link);
-  },
-  rail(body, end) {
-    const start = {...body.position};
-    rails.push({body, start, end, ...getRailGeometry(start, end)});
-    body.isRailed = true;
-  },
-  zipline(body, end) {
-    const start = {...body.position};
-    const {length, tangent} = getZiplineGeometry(start, end);
-    ziplines.push({body, start, end, tangent, length, progress:0, speed:ZIPLINE_START_SPEED});
-    body.isZiplining = true;
-  },
-  winch(body, anchor) {
-    const length = Math.hypot(body.position.x - anchor.x, body.position.y - anchor.y);
-    const constraint = Constraint.create({pointA:anchor, bodyB:body, pointB:{x:0,y:0}, length,
-      stiffness:0.18, damping:0.08, render:{type:'winch-cable'}});
-    const entry = {body, anchor, constraint, minLength:40, maxLength:length,
-      targetLength:length, direction:0, arrivedTarget:length};
-    Composite.add(world, constraint);
-    winches.push(entry);
-    body.isWinched = true;
-    return entry;
-  },
-  basket(position) {
-    const body = addRubeBody(createBasketBody(position));
-    Body.setStatic(body, true);
+  basket(x,y) {
+    const body = createBasketBody({x,y});
+    Body.setStatic(body,true);
     baskets.push(body);
+    return this.add(body);
+  },
+  hatch(x,y,openUpward) {
+    const placement = getHatchPlacement({x,y},canvas.width,canvas.height);
+    const body = this.add(createHatchBody(placement));
+    const entry = {...placement,body,openUpward,targetAngle:0};
+    hatches.push(entry);
     return body;
+  },
+  balloon(x,y,color) {
+    const body = Bodies.circle(x,y,12,{
+      restitution:0.1,friction:0.025,frictionAir:0.12,density:0.0014,
+      render:{type:'balloon',color,radius:12}
+    });
+    body.isBalloon = true;
+    return this.add(body);
   }
 };
+const RUBE_VIEW = {has:RUBE_TOOLS.has};
 
 function buildRubeExample(id) {
   const phone = wrap.clientWidth <= 600;
@@ -22457,6 +22514,7 @@ function loadExample(id) {
 function captureGameState() {
   return {
     rubeMachine: exampleMachine,
+    exampleViewport: legacyExampleViewport,
     bodies: Composite.allBodies(world).filter(body => body.label !== 'wall'),
     constraints: Composite.allConstraints(world),
     state: {
@@ -22517,6 +22575,16 @@ function readGameSave(serialized) {
       !(game.lesson.goalsReached instanceof Set) || !Array.isArray(game.lesson.goals) ||
       !Array.isArray(game.lesson.spawnedLessonObjects) || typeof game.lesson.active !== 'boolean') throw new Error('Invalid game save');
   game.rubeMachine ??= null;
+  if (game.rubeMachine?.version === undefined && Array.isArray(game.rubeMachine?.stations) &&
+      globalThis.ChaosRubeMachines?.ids.includes(game.rubeMachine.id)) {
+    game.exampleViewport = ChaosRubeMachines.viewport(Boolean(game.rubeMachine.phone));
+    game.state.pendingPhysicsActions = game.state.pendingPhysicsActions?.filter(action => action?.dueAtExampleFrame === undefined);
+    game.rubeMachine = null;
+  }
+  if (game.exampleViewport && ![false,true].some(phone => {
+    const viewport = globalThis.ChaosRubeMachines?.viewport(phone);
+    return viewport?.width === game.exampleViewport.width && viewport.height === game.exampleViewport.height;
+  })) throw new Error('Invalid example viewport');
   if (game.rubeMachine !== null && !globalThis.ChaosRubeMachines?.valid(game.rubeMachine)) throw new Error('Invalid example machine');
   // Validate the full snapshot before touching the live world. New state fields
   // must be added to capture/apply together; older formats need an explicit migration.
@@ -22550,9 +22618,38 @@ function readGameSave(serialized) {
     if (!action || !['rain', 'bomb', 'shatter', 'saw'].includes(action.kind) || !Number.isFinite(action.dueAt)) {
       throw new Error('Invalid delayed action');
     }
-    if (action.dueAtExampleFrame !== undefined &&
-        (action.kind !== 'bomb' || !game.rubeMachine || !Number.isFinite(action.dueAtExampleFrame))) {
+    if (action.dueAtPhysicsMs !== undefined &&
+        (action.kind !== 'bomb' || !Number.isFinite(action.dueAtPhysicsMs) || action.dueAtPhysicsMs < 0)) {
       throw new Error('Invalid example fuse');
+    }
+  }
+  for (const entry of game.state.tripwires) {
+    const {output} = entry;
+    if (output === undefined) continue;
+    const savedBody = body => body?.type === 'body' && Number.isInteger(body.id);
+    if (!output || typeof output !== 'object' ||
+        entry.fired !== undefined && typeof entry.fired !== 'boolean') throw new Error('Invalid tripwire output');
+    switch (output.kind) {
+      case 'cannon':
+        if (!savedBody(output.body) || !output.body.isCannon ||
+            output.shot && !savedBody(output.shot)) throw new Error('Invalid tripwire cannon');
+        break;
+      case 'bomb':
+        if (!savedBody(output.body) || !output.body.isBomb) throw new Error('Invalid tripwire bomb');
+        break;
+      case 'hatch':
+        if (!Array.isArray(output.bodies) ||
+            output.bodies.some(body => !savedBody(body) || !body.isHatch)) throw new Error('Invalid tripwire hatch');
+        break;
+      case 'gravity':
+        if (typeof output.planet !== 'string' ||
+            !Object.hasOwn(gravityPresets,output.planet.toLowerCase())) throw new Error('Invalid tripwire gravity');
+        break;
+      case 'fireworks':
+        if (!vector(output) || ((entry.fired || output.shots !== undefined) && (!Array.isArray(output.shots) ||
+            output.shots.length !== 5 || output.shots.some(shot => !savedBody(shot))))) throw new Error('Invalid tripwire fireworks');
+        break;
+      default: throw new Error('Unknown tripwire output');
     }
   }
   function validShape(body) {
@@ -22667,6 +22764,8 @@ function readGameSave(serialized) {
 function restoreGameState(game) {
   finishClear(false);
   exampleMachine = game.rubeMachine;
+  legacyExampleViewport = game.exampleViewport ?? null;
+  if (legacyExampleViewport) setMachineViewport(legacyExampleViewport);
   if (exampleMachine) {
     setMachineViewport(ChaosRubeMachines.viewport(exampleMachine.phone));
     exampleMachineArt = ChaosRubeMachines.prepare(exampleMachine, () => document.createElement('canvas'));
@@ -22742,7 +22841,7 @@ function restoreGameState(game) {
   const oceanButton = document.getElementById('btn-ocean');
   oceanButton.style.background = oceanMode ? '#002255' : '#000a2a';
   oceanButton.style.boxShadow = oceanMode ? '0 0 12px #0066ff88' : 'none';
-  renderedObjectCount = game.bodies.filter(body => !body.isStatic || body.isAnchored || body.exampleParked).length;
+  renderedObjectCount = game.bodies.filter(body => !body.isStatic || body.isAnchored).length;
   objectCountDisplay.textContent = renderedObjectCount;
   for (const id of ['toolbar', 'chaos-bar', 'gravity-panel']) document.getElementById(id).style.display = lessonState.active && lessonState.config?.hideControls ? 'none' : '';
   window._gravFlipTimer = 0;

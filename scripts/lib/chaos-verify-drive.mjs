@@ -244,17 +244,102 @@ async function driveSaveLoad(page) {
   }, null, 2));
   fs.writeFileSync(path.join(outDir, 'page-state.json'), JSON.stringify(ui, null, 2));
 
+  if (origin === 'branch') await driveCoupledSaveLoad(page, savedRaw);
   result.passed = result.failures.length === 0 && result.steps.every(step => step.ok);
-  result.expected = 'save after a callback lesson persists and reloads without a storage error';
+  result.expected = 'callback lessons, coupled machines, and user-wired tripwires survive save and reload';
+}
+
+async function driveCoupledSaveLoad(page, originalSlot) {
+  const progress = () => page.evaluate(() => window.ChaosEngine.getExampleProgress());
+  await page.select('#save-slot','example:cinder-foundry');
+  await page.waitForSelector('#save-confirm[open]');
+  await page.click('#save-accept');
+  await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.milestones.length >= 6);
+  await page.click('#btn-pause');
+  const before = await progress();
+  await page.select('#save-slot','2');
+  await page.click('#btn-save');
+  const saved = await readUi(page);
+  await shot(page,'08-foundry-mid-save.png');
+
+  await page.reload({waitUntil:'networkidle0'});
+  await page.select('#save-slot','2');
+  await page.click('#btn-load');
+  await page.waitForSelector('#save-confirm[open]');
+  await page.click('#save-accept');
+  const loaded = await readUi(page);
+  const after = await progress();
+  await shot(page,'09-foundry-restored.png');
+  record('machine-mid-chain-save-reload',
+    before.id === 'cinder-foundry' && before.milestones.length >= 6 && !before.finale &&
+    JSON.stringify(before) === JSON.stringify(after) && loaded.host?.paused &&
+    saved.feedback.includes('SAVED TO SLOT 2') && loaded.feedback.includes('LOADED SLOT 2') &&
+    parseSave(saved.storage['chaos-engine-save-2'])?.version === 1 &&
+    loaded.storage['chaos-engine-save-2'] === saved.storage['chaos-engine-save-2'] &&
+    loaded.storage['chaos-engine-save-1'] === originalSlot,
+  {before,after,paused:loaded.host?.paused,savedFeedback:saved.feedback,loadedFeedback:loaded.feedback});
+  await page.click('#btn-pause');
+  await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.finale);
+  await shot(page,'10-foundry-resumed-finale.png');
+  const finale = await progress();
+  record('saved-machine-reaches-finale', finale.finale && finale.milestones.length === 10, finale);
+
+  // Start a fresh physical setup and author a linked tripwire through the tools.
+  await page.reload({waitUntil:'networkidle0'});
+  const point = async (x,y) => {
+    const box = await page.$eval('#game',canvas => {
+      const rect = canvas.getBoundingClientRect();
+      return {left:rect.left,top:rect.top,width:rect.width,height:rect.height};
+    });
+    await page.mouse.click(box.left + box.width*x,box.top + box.height*y);
+  };
+  await page.click('#btn-pause');
+  await page.click('[data-tool="cannon"]');
+  await point(0.35,0.65);
+  await page.click('[data-tool="tripwire"]');
+  await page.click('[data-tool="tripwire"]');
+  await point(0.21,0.36);
+  await point(0.49,0.36);
+  await point(0.35,0.65);
+  const armed = await page.$eval('#tripwire-feedback',e => e.textContent);
+  await page.click('[data-tool="ball"]');
+  await point(0.35,0.16);
+  await page.select('#save-slot','3');
+  await page.click('#btn-save');
+  await shot(page,'11-cannon-tripwire-armed.png');
+  const wired = await readUi(page);
+  await page.reload({waitUntil:'networkidle0'});
+  await page.select('#save-slot','3');
+  await page.click('#btn-load');
+  await page.waitForSelector('#save-confirm[open]');
+  await page.click('#save-accept');
+  const restored = await readUi(page);
+  const cannonballs = () => page.evaluate(() => window.ChaosEngine.getState().objects
+    .filter(body => body.label === 'cannonball'));
+  const beforeCrossing = await cannonballs();
+  await page.click('#btn-pause');
+  await page.waitForFunction(() => window.ChaosEngine.getState().objects.some(body => body.label === 'cannonball'));
+  const shots = await cannonballs();
+  await shot(page,'12-cannon-tripwire-fired.png');
+  record('user-wired-tripwire-persists-and-fires-on-crossing',
+    armed.includes('ARMED') && restored.host?.paused && beforeCrossing.length === 0 && shots.length === 1 &&
+    wired.storage['chaos-engine-save-3'] === restored.storage['chaos-engine-save-3'] &&
+    restored.storage['chaos-engine-save-1'] === originalSlot,
+  {armed,beforeCrossing,shots,paused:restored.host?.paused,feedback:restored.feedback});
+  fs.writeFileSync(path.join(outDir,'machine-save-state.json'),JSON.stringify({
+    before,after,finale,armed,beforeCrossing,shots,slot1Unchanged:restored.storage['chaos-engine-save-1'] === originalSlot,
+    slot2:parseSave(loaded.storage['chaos-engine-save-2']),
+    slot3:parseSave(restored.storage['chaos-engine-save-3'])
+  },null,2));
 }
 
 const RUBE_EXAMPLES = [
   {id:'cinder-foundry', name:'Cinder Foundry', planet:'EARTH', finalePlanet:'EARTH',
-    stages:['ramp','dominos','seesaw','conveyor','piston','elevator','wrecking','hatch','cannon','blast']},
+    stages:['ramp','dominos','transfer','seesaw','conveyor','chute','trigger','cannon','charge','blast']},
   {id:'orbital-bloom', name:'Orbital Bloom', planet:'MARS', finalePlanet:'MARS',
-    stages:['funnel','fan','orbit','portal','magnet','tripwire','wheel','trampoline','catapult','fireworks']},
+    stages:['funnel','rail','portal','trampoline','tripwire','wheel','magnet','chute','ignition','fireworks']},
   {id:'tidal-lock', name:'Tidal Lock', planet:'EARTH', finalePlanet:'MOON',
-    stages:['cam','parachute','spring','flipper','pulley','rail','zipline','winch','basket','tide']}
+    stages:['ramp','pendulum','pearl','sluice','spillway','conveyor','funnel','gravity','basket','tide']}
 ];
 const EXAMPLE_SLOTS = ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck',
   ...RUBE_EXAMPLES.map(({id}) => `example:${id}`)];
@@ -1403,7 +1488,7 @@ try {
     consoleLines.push(`[pageerror] ${error.message}`);
   });
   await journeys[journey](page, KnownDevices);
-  if (journey === 'example-scenes' || journey === 'example-scenes-mobile') {
+  if (['example-scenes','example-scenes-mobile','ui-layout','save-load','world-renderer','offline-workshop'].includes(journey)) {
     const consoleErrors = consoleLines.filter(line => line.startsWith('[error]')).length;
     const pageErrors = consoleLines.filter(line => line.startsWith('[pageerror]')).length;
     record('browser-errors', consoleErrors === 0 && pageErrors === 0, {consoleErrors, pageErrors});

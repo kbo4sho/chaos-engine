@@ -1,19 +1,19 @@
 # Example scenes on a phone
 
-All six examples and the three user slots load from the visible save cluster by tap. The Rube Goldberg machines rearrange their equipment onto portrait playfields with the same station order and finale as the desktop scenes.
+All six examples and the three user slots load from the visible save cluster by tap. The Rube Goldberg machines rearrange their equipment onto portrait playfields with the same physical handoffs and finale as the desktop scenes.
 
 ## Sub-features
 
 - `mobile-save-cluster` keeps the slot picker, SAVE, and LOAD on screen above the chaos actions.
 - `mobile-tap-example` opens the confirmation on picker change and loads the scene with a tap on Load example.
-- `mobile-machine-layout` keeps each machine, its signal route, and the finale visible in the portrait playfield.
+- `mobile-machine-layout` keeps each machine, its cargo route, and the finale visible in the portrait playfield.
 - `mobile-slots-safe` preserves the user save while all six examples run, then loads the user’s saved scene by tap.
 
 ## How to get to it (user POV)
 
 - Open the Save slot picker above the scrolling chaos actions and choose an entry under Examples.
 - Tap Load example. The one-line scene description is below the picker.
-- For the three Rube Goldberg scenes, follow the numbered labels and the moving signal. The upper-right label changes when the finale fires.
+- For the three Rube Goldberg scenes, follow the numbered labels and the moving cargo. The upper-right label changes when the finale fires.
 - On a short phone, the object and chaos tool strips start collapsed during a machine run. Tap OBJECTS or CHAOS to reopen them. The save row stays available.
 - Select Slot 1–3 and use SAVE or LOAD for a user scene.
 
