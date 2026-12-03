@@ -24,6 +24,7 @@ function gamePath(path) {
       'save-codec.js',
       'flags.js',
       'examples/chaos-examples.js',
+      'examples/rube-machines.js',
       'puzzle-offline-worker.js',
       'vendor/VT323-Regular.woff2',
       'vendor/VT323-OFL.txt',

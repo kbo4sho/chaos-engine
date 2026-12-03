@@ -6,7 +6,7 @@ Save the full numbered campaign, tool lessons, practice pairs, discovery lab, pr
 
 - Saving is optional. The level map reports progress and the size of the game files. A regular first visit opens the normal online game.
 - Every file's size and SHA-256 digest must match the published edition before it becomes the active offline copy. An interrupted update keeps the previous complete edition. Cancel a download or refresh from another tab.
-- Offline play includes repairing, the machine press, downloadable standalone machines, and linked stations. Removing the offline game files leaves the player's repair book accessible.
+- Offline play includes repairing, the machine press, built-in example machines, downloadable standalone machines, and linked stations. Removing the offline game files leaves the player's repair book accessible.
 
 ## How to get to it (user POV)
 
@@ -14,7 +14,7 @@ Open the level map, expand **Keep the workshop offline** and choose **Save for o
 
 ## Driving it with verify-chaos-engine
 
-Preconditions: launch and doctor pass on localhost. Run `./scripts/verify-chaos-engine drive offline-workshop`. Cancel a real download, save the complete edition, reject a mixed-version update, then install a matching replacement. Cut the browser and worker's connection to the actual game, open new tabs, complete a repair, open Chaos Engine and observe its WebGL2 world draws, run the machine press, download a standalone and visit each production station. Restore the connection and remove the game files while retaining the earned repair.
+Preconditions: launch and doctor pass on localhost. Run `./scripts/verify-chaos-engine drive offline-workshop`. Cancel a real download, save the complete edition, reject a mixed-version update, then install a matching replacement. Cut the browser and worker's connection to the actual game, open new tabs, complete a repair, open Chaos Engine and observe its WebGL2 world draws, load Cinder Foundry and follow its ten milestones to the finale, run the machine press, download a standalone and visit each production station. Restore the connection and remove the game files while retaining the earned repair.
 
 ## Gotchas
 

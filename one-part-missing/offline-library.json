@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "version": "c3baa961984d5283",
+  "version": "789e66de92c12ced",
   "benchVersion": "9a4557e4cb48",
-  "bytes": 4435868,
+  "bytes": 4477513,
   "assets": [
     {
       "path": "engine/particles.js",
@@ -11,8 +11,8 @@
     },
     {
       "path": "engine/physics.js",
-      "size": 56145,
-      "hash": "c7bff19903c3e40660df77e8e2f4d4cc823587e195a7f7dcefbee5107e9913fd"
+      "size": 56185,
+      "hash": "567ae5d738f9caeb10ca5a4bef59b90ff32576b7ed58c840f8ac30986a6c8677"
     },
     {
       "path": "engine/webgl2-renderer.js",
@@ -21,8 +21,13 @@
     },
     {
       "path": "examples/chaos-examples.js",
-      "size": 821,
-      "hash": "663a1adda6817376979b8cc54072f1c802099a41f3140e9ec918c97ba55225b4"
+      "size": 1464,
+      "hash": "74197afc62c55401004776ef659f8c98f1c3a1608f4b3a5c46c8af8aad0c09c9"
+    },
+    {
+      "path": "examples/rube-machines.js",
+      "size": 27260,
+      "hash": "3b74129df2c43a080096bac128a0d58497bd17701c81adeae2afac501ba22075"
     },
     {
       "path": "flags.js",
@@ -31,8 +36,8 @@
     },
     {
       "path": "index.html",
-      "size": 832118,
-      "hash": "a9c3cd56da8cc0b637c4bf2e9f01bbac8a29d3d2f5faf3f2a1db1ad0f14550d3"
+      "size": 845785,
+      "hash": "760200b39e4e045f5ac4b881bc6a52610ad1e7bafe184ae7f1da393caf7c06ef"
     },
     {
       "path": "one-part-missing.html",
@@ -766,8 +771,8 @@
     },
     {
       "path": "puzzle-offline-worker.js",
-      "size": 9749,
-      "hash": "bc8988d1b2714e928d6388f12638efe035e53f7e633d1662a0f19b6e2361d6dd"
+      "size": 9784,
+      "hash": "f99816a55886f8e113dd3c5c120cd323dee948a13ce7a9d5c358d191ad5d5007"
     },
     {
       "path": "save-codec.js",

@@ -7,6 +7,7 @@ const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const codec = fs.readFileSync(new URL('../save-codec.js', import.meta.url), 'utf8');
 const examples = fs.readFileSync(new URL('../examples/chaos-examples.js', import.meta.url), 'utf8');
+const machines = fs.readFileSync(new URL('../examples/rube-machines.js', import.meta.url), 'utf8');
 const liveHarnesses = [];
 
 function gameHarness(stored = {}, size = { width: 1024, height: 600 }) {
@@ -38,6 +39,7 @@ function gameHarness(stored = {}, size = { width: 1024, height: 600 }) {
   window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
   for (const [key, value] of Object.entries(stored)) window.localStorage.setItem(key, value);
   window.eval(examples);
+  window.eval(machines);
   window.eval(codec);
   window.eval(script + '\nwindow.__runGame = code => eval(code);');
   const run = code => window.__runGame(code);
@@ -58,17 +60,18 @@ function optionValues(api) {
 }
 
 describe('Built-in example scenes', () => {
-  it('lists the three immutable examples beside the user slots', () => {
+  it('lists the six immutable examples beside the user slots', () => {
     const api = gameHarness();
     const values = optionValues(api);
     expect(api.window.ChaosExamples.catalog.map(example => example.id)).toEqual([
-      'kinetic-cascade', 'halo-garden', 'wreck-deck'
+      'kinetic-cascade', 'halo-garden', 'wreck-deck', 'cinder-foundry', 'orbital-bloom', 'tidal-lock'
     ]);
     expect(values).toEqual([
-      'example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck', '1', '2', '3'
+      'example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck',
+      'example:cinder-foundry', 'example:orbital-bloom', 'example:tidal-lock', '1', '2', '3'
     ]);
     expect(api.window.document.getElementById('save-slot').value).toBe('1');
-    expect(api.window.document.querySelector('#save-slot optgroup[label="Examples"]').childElementCount).toBe(3);
+    expect(api.window.document.querySelector('#save-slot optgroup[label="Examples"]').childElementCount).toBe(6);
   });
 
   it.each([
@@ -94,7 +97,7 @@ describe('Built-in example scenes', () => {
     expect(() => api.run('Engine.update(engine, 1000 / 60)')).not.toThrow();
     expect(api.window.localStorage.getItem('chaos-engine-save-1')).toBe(before);
     expect(api.window.localStorage.getItem('chaos-engine-save-2')).toBeNull();
-    expect(optionValues(api).filter(value => value.startsWith('example:'))).toHaveLength(3);
+    expect(optionValues(api).filter(value => value.startsWith('example:'))).toHaveLength(6);
     expect(api.errors).toEqual([]);
   });
 
@@ -167,5 +170,79 @@ describe('Built-in example scenes', () => {
     expect(html).toContain('-webkit-line-clamp:2');
     expect(html).not.toContain('#save-slot-hint { max-width:120px');
     expect(html).toMatch(/#save-confirm \{[\s\S]*position:fixed/);
+  });
+});
+
+const rubeMachines = [
+  ['cinder-foundry', 'Cinder Foundry', ['ramp','dominos','seesaw','conveyor','piston','elevator','wrecking','hatch','cannon','blast']],
+  ['orbital-bloom', 'Orbital Bloom', ['funnel','fan','orbit','portal','magnet','tripwire','wheel','trampoline','catapult','fireworks']],
+  ['tidal-lock', 'Tidal Lock', ['cam','parachute','spring','flipper','pulley','rail','zipline','winch','basket','tide']]
+];
+
+function advanceExample(api, frames, stopAfter) {
+  return api.run(`(() => {
+    const start = performance.now();
+    for (let frame = 1; frame <= ${frames} && exampleMachine.milestones.length < ${stopAfter}; frame++) {
+      tickSandbox(start + frame * Matter.STEP_MS, Matter.STEP_MS, 1, true);
+    }
+    return ChaosEngine.getExampleProgress();
+  })()`);
+}
+
+describe('Rube Goldberg example machines', () => {
+  it.each(rubeMachines)('completes %s five times through LOAD on desktop and phone', (id, name, stages) => {
+    for (const size of [{width:1280,height:800}, {width:390,height:664}]) {
+      const api = gameHarness({}, size);
+      const timings = [];
+      api.click('btn-blackhole');
+      api.click('btn-pause');
+      for (let run = 0; run < 5; run++) {
+        const slot = api.window.document.getElementById('save-slot');
+        slot.value = `example:${id}`;
+        slot.dispatchEvent(new api.window.Event('change', { bubbles:true }));
+        expect(api.window.document.getElementById('save-confirm-title').textContent).toBe(`Load ${name}?`);
+        api.click('save-accept');
+        expect(api.feedback()).toContain(`LOADED ${name.toUpperCase()}`);
+        expect(api.window.ChaosEngine.getState().paused).toBe(false);
+        const progress = advanceExample(api, 1320, stages.length);
+        expect(progress.milestones.map(stage => stage.id), JSON.stringify(progress)).toEqual(stages);
+        expect(progress.finale).toBe(true);
+        const times = progress.milestones.map(stage => stage.ms);
+        expect(times.every((ms, i) => i === 0 || ms > times[i - 1])).toBe(true);
+        timings.push(times);
+        expect(api.errors).toEqual([]);
+      }
+      // Rapier can resolve the domino contact on a neighboring frame when
+      // reusing a world. The order and the delivery window must stay stable.
+      for (let stage = 0; stage < stages.length; stage++) {
+        const times = timings.map(run => run[stage]);
+        expect(Math.max(...times) - Math.min(...times)).toBeLessThanOrEqual(34);
+      }
+      api.window.close();
+    }
+  }, 30000);
+
+  it('resumes a saved foundry during the lit fuse and clears its progress with the scene', () => {
+    const api = gameHarness();
+    const slot = api.window.document.getElementById('save-slot');
+    slot.value = 'example:cinder-foundry';
+    api.click('btn-load');
+    api.click('save-accept');
+    const before = advanceExample(api, 521, 10);
+    expect(before.active).toBe('blast');
+    expect(before.milestones).toHaveLength(9);
+
+    slot.value = '1';
+    api.click('btn-save');
+    expect(api.feedback()).toContain('SAVED TO SLOT 1');
+    api.click('btn-load');
+    api.click('save-accept');
+    expect(api.feedback()).toContain('LOADED SLOT 1');
+    expect(api.window.ChaosEngine.getExampleProgress()).toEqual(before);
+    expect(advanceExample(api, 180, 10).finale).toBe(true);
+    api.click('btn-clear');
+    api.click('btn-clear');
+    expect(api.window.ChaosEngine.getExampleProgress()).toBeNull();
+    expect(api.errors).toEqual([]);
   });
 });

@@ -76,7 +76,7 @@ Harness: **puppeteer-core** + system Chrome (`/usr/bin/google-chrome` on Linux, 
 ./scripts/verify-chaos-engine drive save-load
 ```
 
-Drive a mapped feature only after doctor passes. Also drive `ui-layout` on every change. `example-scenes-mobile` emulates Playwright-style `KnownDevices['iPhone 13']` (`hasTouch: true`) and `KnownDevices['Pixel 5']`, then uses `page.tap` / `touchscreen.tap` only.
+Drive a mapped feature only after doctor passes. Also drive `ui-layout` on every change. `example-scenes-mobile` emulates `KnownDevices['iPhone 13']`, `KnownDevices['Pixel 5']`, and a 390×664 iPhone touch viewport, then uses `page.tap` / `touchscreen.tap` only.
 
 Optional puzzle-course probes enable their documented feature flags through the puzzle page URL before using its real course shortcut. The offline-workshop probe opts in using the documented browser preference in an isolated profile. It uses a loopback proxy on port 3011 to disconnect the origin and verify the cached Rapier runtime and WebGL2 world renderer.
 
@@ -91,7 +91,7 @@ Use the real selectors from this repo:
 | Tool | `[data-tool="ball"]` (also `block`, `ramp`, `eraser`, …) |
 | Chaos action | `#btn-explode`, `#btn-rain`, `#btn-pause`, `#btn-clear`, `#btn-timewarp`, … |
 | Slow-motion toggle | `#toolbar [data-tool="slomo"]` |
-| Slot | `#save-slot` (`aria-label="Save slot"`) — user values `1`–`3`, examples `example:kinetic-cascade`, `example:halo-garden`, `example:wreck-deck` |
+| Slot | `#save-slot` (`aria-label="Save slot"`) — user values `1`–`3`, examples `example:kinetic-cascade`, `example:halo-garden`, `example:wreck-deck`, `example:cinder-foundry`, `example:orbital-bloom`, `example:tidal-lock` |
 | Save cluster | `#save-cluster` — slot, hint, SAVE, LOAD. Stays out of `#chaos-actions` |
 | Slot hint | `#save-slot-hint` |
 | Save / Load | `#btn-save`, `#btn-load` |
@@ -104,6 +104,8 @@ Spawn is a tap, not a drag: `mousedown` and `mouseup` on the same canvas point. 
 Lessons are a host API (`window.ChaosEngine`, version `1.1.0-lesson-api`). `loadLesson` calls the same clear path as CLEAR, then writes `lessonState.config = config`. If `config` contains functions (`setup`, `onTick`), SAVE must still write `chaos-engine-save-<slot>` and must **not** show `FREE BROWSER STORAGE`. After reload + LOAD, the restored scene is the **lesson** scene, not balls placed before `loadLesson`.
 
 Do not call `serializeGameState`, `restoreGameState`, or `localStorage.setItem` to make the journey pass. Reading `localStorage` and `ChaosEngine.getState()` after the player actions is observation, not a setter.
+
+The example-scene journeys observe `ChaosEngine.getExampleProgress()` after a real LOAD. The progress API is read-only. Capture the confirm, start, midpoint and finale for each new machine. The browser journey fails on any page or console error. Keep three independent desktop drives for determinism proof.
 
 ## Evidence
 
@@ -162,8 +164,8 @@ All helpers are executable. Invoke them from the repo root.
 | `./scripts/verify-chaos-engine drive chaos-actions` | Explode a populated scene, rain objects, pause and resume, and capture frame motion for both slow-motion controls |
 | `./scripts/verify-chaos-engine drive gravity` | Check all planets and measure Moon and Earth fall rates |
 | `./scripts/verify-chaos-engine drive sandbox-controls` | Clear, load/end a hosted lesson and verify the world and HUD pixels in the SNAP download |
-| `./scripts/verify-chaos-engine drive example-scenes` | Browser journey for [features/example-scenes.md](../../features/example-scenes.md) |
-| `./scripts/verify-chaos-engine drive example-scenes-mobile` | iPhone 13 + Pixel 5 tap journey for [features/example-scenes-mobile.md](../../features/example-scenes-mobile.md) |
+| `./scripts/verify-chaos-engine drive example-scenes` | Six LOAD examples, all three machine finales, and slot isolation in [Example scenes](features/example-scenes.md) |
+| `./scripts/verify-chaos-engine drive example-scenes-mobile` | iPhone 13, Pixel 5 and 390×664 touch journeys for [Example scenes on a phone](features/example-scenes-mobile.md) |
 | `./scripts/verify-chaos-engine drive puzzle-campaign` | [Full campaign](features/puzzle-campaign.md), all 520 repairs, chapter progress, rail orientation and portable replay |
 | `./scripts/verify-chaos-engine drive tool-press` | [Tool-aware press](features/tool-press.md), selected tool pairs, accurate shared geometry and standalone cargo replays |
 | `./scripts/verify-chaos-engine drive tool-lessons` | [Guided lessons](features/tool-lessons.md), 95 mixed lessons, shared repairs, all-tool practice and frame stepping |
@@ -209,7 +211,7 @@ All helpers are executable. Invoke them from the repo root.
 | `./scripts/verify-chaos-engine drive repair-transfer` | [Move repairs to another device](features/repair-transfer.md), a verified personal notebook, unfinished fitting history and safe merges |
 | `./scripts/verify-chaos-engine drive pair-training` | [Practice two tools together](features/pair-training.md), verified three-machine practice courses for every tool, exact contact predictions and offline files |
 | `./scripts/verify-chaos-engine drive machine-diagram` | [Read machine diagram](features/machine-diagram.md), a keyboard and touch release diagram, actual receiver rules and a frame-accurate opening clock |
-| `./scripts/verify-chaos-engine drive offline-workshop` | [Keep the workshop offline](features/offline-workshop.md), a complete optional offline edition, verified replacements and cold offline play |
+| `./scripts/verify-chaos-engine drive offline-workshop` | [Keep the workshop offline](features/offline-workshop.md), a complete optional offline edition, verified replacements, and a cold offline Cinder Foundry run |
 | `./scripts/verify-chaos-engine drive compound-designer` | [Design a multi-part machine](features/compound-designer.md), 120 editable working machines, selectable missing stations and certified custom repairs across all 54 tools |
 | `./scripts/verify-chaos-engine drive drawing-exchange` | [Exchange working drawings](features/drawing-exchange.md), portable unfinished designs, independent film review and reversible adoption across browsers |
 | `./scripts/verify-chaos-engine drive release-trials` | [Inspect the design press trials](features/release-trials.md), seven physical release positions, fourteen films and concrete counterexamples for rejected drawings |

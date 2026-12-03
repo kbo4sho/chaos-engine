@@ -10,6 +10,7 @@
 <script src="engine/webgl2-renderer.js"></script>
 <script src="save-codec.js"></script>
 <script src="examples/chaos-examples.js"></script>
+<script src="examples/rube-machines.js"></script>
 <style>
 @font-face {
   font-family:'VT323';
@@ -948,6 +949,12 @@ canvas#game.world-overlay { position:relative; background:transparent; }
   text-align:center; pointer-events:none;
 }
 #save-feedback:empty { display:none; }
+/* The authored board title confirms a showcase load. Keep its live announcement
+   available without laying a second title over the last station. */
+#save-feedback.example-loaded {
+  width:1px; height:1px; padding:0; border:0; overflow:hidden;
+  clip-path:inset(50%); white-space:nowrap;
+}
 #save-confirm {
   position:fixed; inset:max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   margin:auto; width:min(420px, calc(100% - 32px)); max-height:min(80dvh, calc(100% - 32px));
@@ -1051,6 +1058,17 @@ canvas#game.world-overlay { position:relative; background:transparent; }
   #breaklink-feedback, #damper-feedback, #pulley-feedback, #oneway-feedback, #torsion-feedback, #syrup-feedback, #keel-feedback, #cam-feedback, #hopper-feedback, #rack-feedback, #latch-feedback, #clutch-feedback { font-size:19px; }
   .bar-toggle { display:block; }
   #toolbar.collapsed, #chaos-bar.collapsed { display:none; }
+}
+
+/* Compact showcases reserve the playfield for the full machine. The existing
+   toggles can reopen each tool strip, and the save row stays available. */
+#app.compact-example:not(.example-tools-open) #toolbar,
+#app.compact-example:not(.example-chaos-open) #chaos-actions {
+  display:none;
+}
+#app.compact-example.example-tools-open #toolbar.collapsed,
+#app.compact-example #chaos-bar.collapsed {
+  display:flex;
 }
 
 /* ── TABLET TWEAKS ── */
@@ -1373,6 +1391,7 @@ const CHAOS_SHORTCUTS = {
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const wrap = document.getElementById('canvas-wrap');
+const app = document.getElementById('app');
 const worldRenderer = globalThis.ChaosWorldRenderer?.create(canvas, location.search);
 window.__chaosRenderStats = worldRenderer?.stats ?? {renderer:'canvas', drawCalls:0, instances:0, particles:0};
 window.addEventListener('pagehide', event => { if (!event.persisted) worldRenderer?.dispose(); });
@@ -1393,7 +1412,15 @@ function registerMachineCollision(body, originalPhaseFilter) {
   if (originalPhaseFilter?.category === 1) originalPhaseFilter.category = machineCollisionCategory;
 }
 let machineViewport = null;
+let exampleMachine = null, exampleMachineArt = null;
 function resize() {
+  const compact = Boolean(exampleMachine) && innerWidth <= 600 && innerHeight <= 740;
+  if (app.classList.contains('compact-example') !== compact) {
+    app.classList.toggle('compact-example', compact);
+    app.classList.remove('example-tools-open', 'example-chaos-open');
+    updateSandboxToggle('toolbar', 'example-tools-open', '🔧 OBJECTS');
+    updateSandboxToggle('chaos', 'example-chaos-open', '💥 CHAOS');
+  }
   if (machineViewport) {
     const {width, height} = machineViewport;
     const fit = Math.min(wrap.clientWidth / width, wrap.clientHeight / height);
@@ -3698,7 +3725,7 @@ function drawFireworkRocket(ctx, color, thrusting) {
 
 function drawRocketSprite(ctx, b, color) {
   const kind = normalizeRocketKind(b.render?.rocketKind);
-  const thrusting = !b.isSleeping;
+  const thrusting = !b.isSleeping && !b.exampleParked;
   if (kind === 'shuttle') drawShuttleRocket(ctx, color, thrusting);
   else if (kind === 'firework') drawFireworkRocket(ctx, color, thrusting);
   else drawClassicRocket(ctx, color, thrusting);
@@ -4014,6 +4041,8 @@ function createRagdoll(x, y) {
 
 // ── BOMB EXPLOSION ──
 function explodeBomb(bomb) {
+  const random = exampleMachine && Number.isInteger(bomb.exampleBlastSeed)
+    ? createExampleRandom(bomb.exampleBlastSeed) : Math.random;
   const pos = bomb.position;
   const radius = 150;
   const force = 0.08;
@@ -4022,11 +4051,11 @@ function explodeBomb(bomb) {
   explosions.push({ x:pos.x, y:pos.y, r:0, maxR:radius, alpha:1 });
   // Particles
   for (let i = 0; i < 30; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 2 + Math.random() * 6;
+    const angle = random() * Math.PI * 2;
+    const speed = 2 + random() * 6;
     particles.emit(
       pos.x, pos.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
-      0.5 + Math.random()*0.5, ['#ff3333','#ff6600','#ffaa00','#ff0000'][Math.floor(Math.random()*4)], 2 + Math.random()*4
+      0.5 + random()*0.5, ['#ff3333','#ff6600','#ffaa00','#ff0000'][Math.floor(random()*4)], 2 + random()*4
     );
   }
 
@@ -4044,7 +4073,7 @@ function explodeBomb(bomb) {
         x: (dx/dist) * strength,
         y: (dy/dist) * strength
       });
-      Body.setAngularVelocity(b, (Math.random()-0.5)*0.3);
+      Body.setAngularVelocity(b, (random()-0.5)*0.3);
     }
   });
 
@@ -4056,8 +4085,12 @@ function explodeBomb(bomb) {
     const dy = b.position.y - pos.y;
     const dist = Math.sqrt(dx*dx + dy*dy);
     if (dist < chainRadius) {
-      const delay = 120 + Math.random() * 100; // 120-220ms stagger
-      schedulePhysicsAction('bomb', { body:b }, delay);
+      if (exampleMachine && Number.isFinite(b.exampleFuse)) {
+        schedulePhysicsAction('bomb', { body:b, dueAtExampleFrame:exampleMachine.clock + b.exampleFuse });
+      } else {
+        const delay = 120 + random() * 100; // 120-220ms stagger
+        schedulePhysicsAction('bomb', { body:b }, delay);
+      }
     }
   });
 
@@ -4641,6 +4674,7 @@ function drawClearVortex(timestamp) {
 }
 
 function finishClear(playFeedback = true) {
+  exampleMachine = exampleMachineArt = null;
   setMachineViewport(null);
   clearAnimating = false;
   clearVortex = null;
@@ -12173,7 +12207,7 @@ function updateTripwires() {
       else entry.cooldowns.set(bodyId, frames - 1);
     });
     dynamicBodies.forEach(body => {
-      if (entry.cooldowns.has(body.id)) return;
+      if (entry.cooldowns.has(body.id) || !matchesExampleField(entry, body)) return;
       const previous = body.positionPrev || body.position;
       const contact = getTripwireCrossing(previous, body.position, entry.start, entry.end);
       if (!contact.crossed) return;
@@ -12878,6 +12912,7 @@ Events.on(engine, 'beforeUpdate', updateCams);
 
 function drawCamLabels() {
   cams.forEach(body => {
+    if (exampleMachine && body.collisionFilter.category > machineCollisionCategory) return;
     ctx.save();
     ctx.fillStyle = '#dffcff';
     ctx.font = '14px VT323';
@@ -15306,6 +15341,7 @@ function handleSpecialContact(pair) {
 }
 
 Events.on(engine, 'collisionStart', (e) => {
+  if (exampleMachine) ChaosRubeMachines.contacts(exampleMachine, e.pairs);
   const crowded = world.bodies.length >= Matter.CROWD_SIZE;
   const hasSpecialContacts = specialContacts.size > 0;
   let sparkBudget = crowded ? 128 : Infinity;
@@ -15476,6 +15512,20 @@ function drawBody(b, slot = -1, timestamp = 0) {
   }
 
   switch(type) {
+    case 'example-fixture': {
+      const x = -r.width / 2, y = -r.height / 2;
+      ctx.fillStyle = '#0b101a';
+      ctx.fillRect(x,y,r.width,r.height);
+      ctx.fillStyle = r.fill;
+      ctx.fillRect(x,y,r.width,r.height);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(x,y,r.width,r.height);
+      ctx.fillStyle = color;
+      ctx.fillRect(x + 3, y + 3, 2.5, 2.5);
+      ctx.fillRect(-x - 5.5, y + 3, 2.5, 2.5);
+      break;
+    }
     case 'machine-part': {
       if (machinePartRenderer) machinePartRenderer(ctx, r, engine.timing.timestamp);
       break;
@@ -20249,6 +20299,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
       if (portalCooldowns.has(b.id)) return;
       for (let pi = 0; pi < 2; pi++) {
         const portal = portals[pi];
+        if (!matchesExampleField(portal, b)) continue;
         const other = portals[portal.partner];
         const dx = b.position.x - portal.x;
         const dy = b.position.y - portal.y;
@@ -20443,7 +20494,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
       const allFanBodies = Matter.Query.region(world, x - range * 0.6, y - range, x + range * 0.6, y);
       for (let i = 0; i < allFanBodies.length; i++) {
         const b = allFanBodies[i];
-        if (b.isStatic) continue;
+        if (b.isStatic || !matchesExampleField(fan, b)) continue;
         const dx = b.position.x - fan.position.x;
         const dy = b.position.y - fan.position.y;
         if (dy >= 0 || dy <= -fan.fanRange || Math.abs(dx) >= fan.fanRange * 0.6) continue;
@@ -20467,7 +20518,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
     const { x, y } = mag.body.position;
     const candidates = Matter.Query.region(world, x - 150, y - 150, x + 150, y + 150);
     for (const b of candidates) {
-      if (b.isStatic) continue;
+      if (b.isStatic || !matchesExampleField(mag.body, b)) continue;
       const dx = x - b.position.x, dy = y - b.position.y;
       const distanceSquared = dx * dx + dy * dy;
       if (distanceSquared > 100 && distanceSquared < 22500) {
@@ -20631,6 +20682,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
     updateZiplines(stepScale);
     updateRails();
     updateRatchets();
+    if (exampleMachine) ChaosRubeMachines.tick(exampleMachine, RUBE_TOOLS, stepScale);
   }
   engine.forceScale = 1;
 }
@@ -20775,7 +20827,7 @@ function loop(timestamp) {
 
   const allBodies = Composite.allBodies(world);
   let objectCount = 0;
-  for (const body of allBodies) if (!body.isStatic || body.isAnchored) objectCount++;
+  for (const body of allBodies) if (!body.isStatic || body.isAnchored || body.exampleParked) objectCount++;
   if (objectCount !== renderedObjectCount) {
     renderedObjectCount = objectCount;
     objectCountDisplay.textContent = objectCount;
@@ -20799,6 +20851,8 @@ function loop(timestamp) {
     queueWorldDetails(timestamp, trailStride);
     drawConstraints();
   } else drawCanvasBackdrop(allBodies, timestamp, dt, trailStride);
+
+  if (exampleMachineArt) ChaosRubeMachines.backdrop(ctx, exampleMachine, exampleMachineArt);
 
   // Magnet field lines
   magnets.forEach(mag => {
@@ -20889,6 +20943,7 @@ function loop(timestamp) {
   drawPulseBursts(timestamp);
   drawCurveFlash(timestamp);
   drawSwirlBursts(timestamp);
+  if (exampleMachineArt) ChaosRubeMachines.labels(ctx, exampleMachine, exampleMachineArt);
 
   // Effects
   drawRopes();
@@ -21406,74 +21461,76 @@ function loop(timestamp) {
     }
   }
 
-  // Impact combo callout
-  if (comboCount >= 3 && comboTimer > 0) {
-    const comboScale = 1 + Math.min(comboCount * 0.035, 0.45);
-    const comboColor = comboCount >= 20 ? '#ff3399' : comboCount >= 10 ? '#ff6600' : '#ffdd00';
-    const flashAlpha = Math.min(1, 0.72 + comboFlash * 0.28);
-    const comboY = (antiGravActive || timeWarpActive || megaBounceActive || freezeActive || popcornActive) ? 112 : 84;
-    ctx.save();
-    ctx.globalAlpha = flashAlpha;
-    ctx.fillStyle = comboColor;
-    ctx.shadowColor = comboColor;
-    ctx.shadowBlur = 12 + Math.min(comboCount, 30) * 0.45;
-    ctx.font = Math.floor(26 * comboScale) + 'px VT323';
-    ctx.textAlign = 'center';
-    ctx.fillText(comboCount + 'x COMBO', canvas.width / 2, comboY);
-    ctx.font = '16px VT323';
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowBlur = 8;
-    ctx.fillText('BEST ' + comboBest + 'x', canvas.width / 2, comboY + 22);
-    ctx.restore();
-  }
+  if (!exampleMachine) {
+    // Impact combo callout
+    if (comboCount >= 3 && comboTimer > 0) {
+      const comboScale = 1 + Math.min(comboCount * 0.035, 0.45);
+      const comboColor = comboCount >= 20 ? '#ff3399' : comboCount >= 10 ? '#ff6600' : '#ffdd00';
+      const flashAlpha = Math.min(1, 0.72 + comboFlash * 0.28);
+      const comboY = (antiGravActive || timeWarpActive || megaBounceActive || freezeActive || popcornActive) ? 112 : 84;
+      ctx.save();
+      ctx.globalAlpha = flashAlpha;
+      ctx.fillStyle = comboColor;
+      ctx.shadowColor = comboColor;
+      ctx.shadowBlur = 12 + Math.min(comboCount, 30) * 0.45;
+      ctx.font = Math.floor(26 * comboScale) + 'px VT323';
+      ctx.textAlign = 'center';
+      ctx.fillText(comboCount + 'x COMBO', canvas.width / 2, comboY);
+      ctx.font = '16px VT323';
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowBlur = 8;
+      ctx.fillText('BEST ' + comboBest + 'x', canvas.width / 2, comboY + 22);
+      ctx.restore();
+    }
 
-  // Destruction level-up banner
-  if (destructionLevelBanner) {
-    const banner = destructionLevelBanner;
-    const alpha = Math.min(1, banner.timer / 25);
-    const pulse = 0.85 + Math.sin(timestamp / 90) * 0.15;
-    ctx.save();
-    ctx.globalAlpha = alpha * pulse;
-    ctx.fillStyle = banner.color;
-    ctx.shadowColor = banner.color;
-    ctx.shadowBlur = 16;
-    ctx.font = '34px VT323';
-    ctx.textAlign = 'center';
-    ctx.fillText(banner.text, canvas.width / 2, canvas.height * 0.38);
-    ctx.restore();
-    banner.timer--;
-    if (banner.timer <= 0) destructionLevelBanner = null;
-  }
+    // Destruction level-up banner
+    if (destructionLevelBanner) {
+      const banner = destructionLevelBanner;
+      const alpha = Math.min(1, banner.timer / 25);
+      const pulse = 0.85 + Math.sin(timestamp / 90) * 0.15;
+      ctx.save();
+      ctx.globalAlpha = alpha * pulse;
+      ctx.fillStyle = banner.color;
+      ctx.shadowColor = banner.color;
+      ctx.shadowBlur = 16;
+      ctx.font = '34px VT323';
+      ctx.textAlign = 'center';
+      ctx.fillText(banner.text, canvas.width / 2, canvas.height * 0.38);
+      ctx.restore();
+      banner.timer--;
+      if (banner.timer <= 0) destructionLevelBanner = null;
+    }
 
-  // Destruction meter (bottom-left HUD)
-  if (destructionMeter > 0) {
-    const meterX = 12, meterY = canvas.height - 20;
-    const meterW = 160, meterH = 14;
-    // Milestones at powers of 10
-    const lvl = getDestructionLevel();
-    const col = DESTRUCTION_LEVEL_COLORS[lvl];
-    // Background
-    ctx.fillStyle = '#0a0a0a88';
-    ctx.fillRect(meterX - 2, meterY - meterH - 18, meterW + 4, meterH + 22);
-    // Label
-    ctx.fillStyle = col;
-    ctx.font = '14px VT323';
-    ctx.textAlign = 'left';
-    const flash = destructionFlash > 0 ? 1 : 0.8;
-    ctx.globalAlpha = flash;
-    ctx.fillText('💥 DESTRUCTION: ' + DESTRUCTION_LEVEL_NAMES[lvl], meterX, meterY - meterH - 4);
-    // Bar background
-    ctx.fillStyle = col + '33';
-    ctx.fillRect(meterX, meterY - meterH, meterW, meterH);
-    // Bar fill — progress within current level (log scale)
-    const progress = (Math.log10(Math.max(destructionMeter, 1)) % 1);
-    ctx.fillStyle = col;
-    ctx.fillRect(meterX, meterY - meterH, meterW * progress, meterH);
-    // Score
-    ctx.fillStyle = col + 'cc';
-    ctx.font = '12px VT323';
-    ctx.fillText(Math.floor(destructionMeter).toLocaleString(), meterX + meterW + 6, meterY - 3);
-    ctx.globalAlpha = 1;
+    // Destruction meter (bottom-left HUD)
+    if (destructionMeter > 0) {
+      const meterX = 12, meterY = canvas.height - 20;
+      const meterW = 160, meterH = 14;
+      // Milestones at powers of 10
+      const lvl = getDestructionLevel();
+      const col = DESTRUCTION_LEVEL_COLORS[lvl];
+      // Background
+      ctx.fillStyle = '#0a0a0a88';
+      ctx.fillRect(meterX - 2, meterY - meterH - 18, meterW + 4, meterH + 22);
+      // Label
+      ctx.fillStyle = col;
+      ctx.font = '14px VT323';
+      ctx.textAlign = 'left';
+      const flash = destructionFlash > 0 ? 1 : 0.8;
+      ctx.globalAlpha = flash;
+      ctx.fillText('💥 DESTRUCTION: ' + DESTRUCTION_LEVEL_NAMES[lvl], meterX, meterY - meterH - 4);
+      // Bar background
+      ctx.fillStyle = col + '33';
+      ctx.fillRect(meterX, meterY - meterH, meterW, meterH);
+      // Bar fill — progress within current level (log scale)
+      const progress = (Math.log10(Math.max(destructionMeter, 1)) % 1);
+      ctx.fillStyle = col;
+      ctx.fillRect(meterX, meterY - meterH, meterW * progress, meterH);
+      // Score
+      ctx.fillStyle = col + 'cc';
+      ctx.font = '12px VT323';
+      ctx.fillText(Math.floor(destructionMeter).toLocaleString(), meterX + meterW + 6, meterY - 3);
+      ctx.globalAlpha = 1;
+    }
   }
   if (destructionFlash > 0) destructionFlash *= 0.9;
 
@@ -21705,17 +21762,25 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ── COLLAPSE TOGGLES (mobile) ──
+function updateSandboxToggle(id, exampleClass, label, toggle = false) {
+  const panel = document.getElementById(id === 'toolbar' ? 'toolbar' : 'chaos-bar');
+  const button = document.getElementById('toggle-' + id);
+  const compact = app.classList.contains('compact-example');
+  if (toggle) {
+    if (compact) app.classList.toggle(exampleClass);
+    else panel.classList.toggle('collapsed');
+  }
+  const open = compact ? app.classList.contains(exampleClass) : !panel.classList.contains('collapsed');
+  button.textContent = label + (open ? ' ▼' : ' ▶');
+  button.setAttribute('aria-expanded', String(open));
+  if (toggle && machineViewport) resize();
+}
+
 document.getElementById('toggle-toolbar').addEventListener('click', () => {
-  const tb = document.getElementById('toolbar');
-  const btn = document.getElementById('toggle-toolbar');
-  tb.classList.toggle('collapsed');
-  btn.textContent = tb.classList.contains('collapsed') ? '🔧 OBJECTS ▶' : '🔧 OBJECTS ▼';
+  updateSandboxToggle('toolbar', 'example-tools-open', '🔧 OBJECTS', true);
 });
 document.getElementById('toggle-chaos').addEventListener('click', () => {
-  const cb = document.getElementById('chaos-bar');
-  const btn = document.getElementById('toggle-chaos');
-  cb.classList.toggle('collapsed');
-  btn.textContent = cb.classList.contains('collapsed') ? '💥 CHAOS ▶' : '💥 CHAOS ▼';
+  updateSandboxToggle('chaos', 'example-chaos-open', '💥 CHAOS', true);
 });
 
 // Triple-tap title for DISCO MODE
@@ -21804,6 +21869,8 @@ function checkLessonGoals() {
 setInterval(() => { if (lessonState.active && !paused && !document.getElementById('save-confirm').open) checkLessonGoals(); }, 250);
 
 window.ChaosEngine = {
+  getExampleProgress() { return globalThis.ChaosRubeMachines?.progress(exampleMachine) ?? null; },
+
   // Load a lesson configuration
   loadLesson(config) {
     // Clear existing simulation
@@ -21969,7 +22036,7 @@ function runPendingPhysicsActions(now) {
   let waiting = 0;
   for (let i = 0; i < count; i++) {
     const action = queue[i];
-    if (action.dueAt > now) {
+    if (action.dueAtExampleFrame === undefined ? action.dueAt > now : action.dueAtExampleFrame > exampleMachine?.clock) {
       queue[waiting++] = action;
       continue;
     }
@@ -22011,13 +22078,17 @@ function findExample(id) {
   return exampleCatalog().find(example => example.id === id) || null;
 }
 
-function withExampleRandom(seed, fn) {
-  const original = Math.random;
+function createExampleRandom(seed) {
   let state = (Number(seed) || 1) >>> 0;
-  Math.random = () => {
+  return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
   };
+}
+
+function withExampleRandom(seed, fn) {
+  const original = Math.random;
+  Math.random = createExampleRandom(seed);
   try { return fn(); }
   finally { Math.random = original; }
 }
@@ -22116,10 +22187,255 @@ function buildWreckDeck() {
   spawnToolAt('ice', width * 0.38, baseY - 30);
 }
 
+// Showcase chambers share walls and ordinary player pieces, with their own
+// collision categories so a spent load cannot interfere with the next station.
+function matchesExampleField(source, body) {
+  const group = source.exampleFieldGroup;
+  return !group || body.collisionFilter.category === group || body.collisionFilter.category === 1;
+}
+
+let rubeStationCategory = 0;
+function scopeRubeBody(body) {
+  body.collisionFilter.category = rubeStationCategory;
+  body.collisionFilter.mask = rubeStationCategory | 3;
+  return body;
+}
+
+function addRubeBody(body) {
+  Composite.add(world, scopeRubeBody(body));
+  return body;
+}
+
+function rubeBurst(position, color, white, count, life, blast = false) {
+  for (let i = 0; i < count; i++) {
+    const angle = i * 2.399963229728653;
+    const speed = 0.8 + (i % 11) * 0.53;
+    const vx = Math.cos(angle) * speed, vy = Math.sin(angle) * speed;
+    const sparkle = i % 5 === 0;
+    particles.emit(position.x, position.y, vx, vy, life * (0.78 + (i % 9) * 0.045),
+      sparkle ? white : color, sparkle ? 4.5 : 3.3, blast ? ChaosParticles.CONFETTI : ChaosParticles.NORMAL);
+  }
+  if (blast) explosions.push({x:position.x, y:position.y, r:8, maxR:95, alpha:0.78});
+}
+
+const RUBE_TOOLS = {
+  Body, Bodies,
+  beginStation(index) { rubeStationCategory = 1 << (index + 3); },
+  endStation() { rubeStationCategory = 0; },
+  add:addRubeBody,
+  spawn(tool, x, y) {
+    const body = scopeRubeBody(spawnToolAt(tool, x, y));
+    if (body.isFan || body.isMagnet) body.exampleFieldGroup = rubeStationCategory;
+    return body;
+  },
+  gravity:applyExampleGravity,
+  note(index) { playSound(330 * Math.pow(2, index / 8), 0.08, 'sine', 0.075); },
+  finish(station, color) {
+    rubeBurst(station, color, '#fff5db', 46, 1.45);
+    playSound(660, 0.42, 'sine', 0.09);
+    playSound(990, 0.38, 'triangle', 0.075);
+    playSound(1320, 0.3, 'sine', 0.055);
+  },
+  burst:rubeBurst,
+  has(body) { return Composite.get(world, body.id, 'body') === body; },
+  remove(body) { Composite.remove(world, body); },
+  ramp(position, direction) {
+    const body = addRubeBody(createRampBody(position, direction));
+    ramps.push(body);
+    return body;
+  },
+  domino(point, index) { return addRubeBody(createDominoRunBody({...point, angle:0}, index)); },
+  seesaw(position) {
+    spawnToolAt('seesaw', position.x, position.y);
+    const entry = seesaws[seesaws.length - 1];
+    scopeRubeBody(entry.pivot);
+    return scopeRubeBody(entry.plank);
+  },
+  piston(position) {
+    const placement = {retractedX:position.x, extendedX:position.x + PISTON_TRAVEL, y:position.y, direction:1};
+    const body = createPistonBody(placement);
+    body.isExampleKinematic = true;
+    const entry = {...placement, body:addRubeBody(body), targetX:position.x};
+    pistons.push(entry);
+    return entry;
+  },
+  extend(entry) {
+    entry.targetX = entry.extendedX;
+    entry.body.pistonTargetX = entry.targetX;
+    entry.body.pistonExtended = true;
+  },
+  elevator(position, upperY) {
+    const placement = {x:position.x, lowerY:position.y, upperY};
+    const entry = {...placement, body:addRubeBody(createElevatorBody(placement)), targetY:position.y};
+    elevators.push(entry);
+    return entry;
+  },
+  raise(entry) {
+    entry.targetY = entry.upperY;
+    entry.body.elevatorTargetY = entry.targetY;
+  },
+  wrecking(anchorPoint, start) {
+    const anchor = addRubeBody(Bodies.circle(anchorPoint.x, anchorPoint.y, 7, {
+      isStatic:true, render:{type:'wrecking-anchor', color:'#ff8c65', radius:7}
+    }));
+    const ball = addRubeBody(Bodies.circle(start.x, start.y, 22, {
+      density:0.015, friction:0.3, restitution:0.2, render:{type:'wrecking-ball', color:'#a0887b', radius:22}
+    }));
+    const chain = Constraint.create({bodyA:anchor, bodyB:ball,
+      length:Math.hypot(start.x - anchorPoint.x, start.y - anchorPoint.y),
+      stiffness:0.9, damping:0.01, render:{visible:false}});
+    Composite.add(world, chain);
+    wreckingBalls.push({anchor, ball, chain});
+    return ball;
+  },
+  hatch(position) {
+    const placement = getHatchPlacement(position, canvas.width, canvas.height);
+    const entry = {...placement, body:addRubeBody(createHatchBody(placement)), targetAngle:0};
+    hatches.push(entry);
+    return entry;
+  },
+  open(entry) {
+    entry.targetAngle = entry.openAngle;
+    entry.body.hatchTargetAngle = entry.targetAngle;
+    entry.body.hatchOpen = true;
+  },
+  cannon(position) {
+    const body = addRubeBody(createCannonBody({...position, direction:1}));
+    cannons.push(body);
+    return body;
+  },
+  fire(body) {
+    const shot = fireCannon(body);
+    scopeRubeBody(shot.ball);
+    return shot;
+  },
+  blast:explodeBomb,
+  funnel(position) {
+    const entry = createFunnelAssembly(position);
+    for (const body of entry.bodies) {
+      Body.translate(body, {x:Math.sign(body.position.x - position.x) * 11, y:0});
+      addRubeBody(body);
+    }
+    funnels.push(entry);
+  },
+  orbit(body, center, radius) {
+    orbitingBodies.set(body, {center, radius, direction:1});
+    body.isOrbiting = true;
+    Body.setVelocity(body, {x:getOrbitTargetSpeed(radius), y:0});
+  },
+  portal(position) {
+    placePortal(position.x, position.y);
+    portals[portals.length - 1].exampleFieldGroup = rubeStationCategory;
+  },
+  tripwire(start, end, direction) {
+    const entry = {id:nextTripwireId++, start, end, exampleFieldGroup:rubeStationCategory,
+      geometry:getTripwireGeometry(start, end), direction, cooldowns:new Map()};
+    tripwires.push(entry);
+    return entry;
+  },
+  pinwheel(position) {
+    const entry = createPinwheelAssembly(position);
+    addRubeBody(entry.body);
+    Composite.add(world, entry.constraint);
+    pinwheels.push(entry);
+    return entry.body;
+  },
+  catapult(pivot) {
+    const entry = createCatapultAssembly({pivot, direction:1});
+    addRubeBody(entry.body);
+    catapults.push(entry);
+    return entry;
+  },
+  catapultCup(entry) { return getCatapultPose(entry.pivot, entry.direction).tip; },
+  cast:fireCatapult,
+  rocket(position, color) {
+    const body = addRubeBody(createRocket(position.x, position.y, 'firework'));
+    Body.setRenderColor(body, color);
+    rocketBodies.push(body);
+    return body;
+  },
+  cam(position) {
+    const body = scopeRubeBody(placeOrToggleCamAt(position));
+    body.camRunning = false;
+    return body;
+  },
+  parachute(body) {
+    parachuteBodies.add(body);
+    body.isParachute = true;
+  },
+  spring(anchor, body) {
+    const distance = Math.hypot(anchor.position.x - body.position.x, anchor.position.y - body.position.y);
+    const link = Constraint.create({bodyA:anchor, bodyB:body, length:getSpringRestLength(distance),
+      stiffness:0.01, damping:0.08, render:{type:'spring'}});
+    springs.push(link);
+    Composite.add(world, link);
+  },
+  flipper(position) {
+    const entry = createFlipperAssembly(position.x, position.y, 'left');
+    addRubeBody(entry.body);
+    addRubeBody(entry.pivot);
+    Composite.add(world, entry.constraint);
+    flippers.push(entry);
+    return entry;
+  },
+  flip(entry) { entry.activeFrames = FLIPPER_ACTIVE_FRAMES; },
+  pulley(bodyA, bodyB, anchor) {
+    const length = Math.hypot(bodyA.position.x - anchor.x, bodyA.position.y - anchor.y) +
+      Math.hypot(bodyB.position.x - anchor.x, bodyB.position.y - anchor.y);
+    const link = Constraint.create({bodyA, bodyB, length, stiffness:0, damping:0, render:{type:'pulley'}});
+    link.pulleyAnchor = anchor;
+    Composite.add(world, link);
+    pulleys.push(link);
+  },
+  rail(body, end) {
+    const start = {...body.position};
+    rails.push({body, start, end, ...getRailGeometry(start, end)});
+    body.isRailed = true;
+  },
+  zipline(body, end) {
+    const start = {...body.position};
+    const {length, tangent} = getZiplineGeometry(start, end);
+    ziplines.push({body, start, end, tangent, length, progress:0, speed:ZIPLINE_START_SPEED});
+    body.isZiplining = true;
+  },
+  winch(body, anchor) {
+    const length = Math.hypot(body.position.x - anchor.x, body.position.y - anchor.y);
+    const constraint = Constraint.create({pointA:anchor, bodyB:body, pointB:{x:0,y:0}, length,
+      stiffness:0.18, damping:0.08, render:{type:'winch-cable'}});
+    const entry = {body, anchor, constraint, minLength:40, maxLength:length,
+      targetLength:length, direction:0, arrivedTarget:length};
+    Composite.add(world, constraint);
+    winches.push(entry);
+    body.isWinched = true;
+    return entry;
+  },
+  basket(position) {
+    const body = addRubeBody(createBasketBody(position));
+    Body.setStatic(body, true);
+    baskets.push(body);
+    return body;
+  }
+};
+
+function buildRubeExample(id) {
+  const phone = wrap.clientWidth <= 600;
+  // Start the demonstration from its authored gravity and an unpaused clock,
+  // regardless of any chaos actions that were running in the replaced world.
+  paused = sloMoActive = timeWarpActive = freezeActive = blackHoleActive = antiGravActive = false;
+  vortexActive = tornadoActive = megaBounceActive = popcornActive = ultraChaosActive = discoMode = false;
+  windTimer = blackHoleAlpha = shakeIntensity = 0;
+  megaBounceOriginal.clear();
+  frozenVelocities.clear();
+  window._ultraChaosHue = null;
+  setMachineViewport(ChaosRubeMachines.viewport(phone));
+  exampleMachine = ChaosRubeMachines.build(id, RUBE_TOOLS, phone);
+}
+
 const EXAMPLE_BUILDERS = {
   'kinetic-cascade': buildKineticCascade,
   'halo-garden': buildHaloGarden,
-  'wreck-deck': buildWreckDeck
+  'wreck-deck': buildWreckDeck,
+  ...Object.fromEntries((globalThis.ChaosRubeMachines?.ids ?? []).map(id => [id, () => buildRubeExample(id)]))
 };
 
 function snapshotExample(id) {
@@ -22140,6 +22456,7 @@ function loadExample(id) {
 
 function captureGameState() {
   return {
+    rubeMachine: exampleMachine,
     bodies: Composite.allBodies(world).filter(body => body.label !== 'wall'),
     constraints: Composite.allConstraints(world),
     state: {
@@ -22199,6 +22516,8 @@ function readGameSave(serialized) {
       typeof game.planetName !== 'string' || !game.timing || !game.counters || !game.lesson ||
       !(game.lesson.goalsReached instanceof Set) || !Array.isArray(game.lesson.goals) ||
       !Array.isArray(game.lesson.spawnedLessonObjects) || typeof game.lesson.active !== 'boolean') throw new Error('Invalid game save');
+  game.rubeMachine ??= null;
+  if (game.rubeMachine !== null && !globalThis.ChaosRubeMachines?.valid(game.rubeMachine)) throw new Error('Invalid example machine');
   // Validate the full snapshot before touching the live world. New state fields
   // must be added to capture/apply together; older formats need an explicit migration.
   // Version 1 saves predating Breaklink have no links to restore.
@@ -22227,7 +22546,15 @@ function readGameSave(serialized) {
   }
   for (const key of ['timestamp', 'lastDelta', 'timeScale']) if (!Number.isFinite(game.timing[key]) || game.timing[key] < 0) throw new Error('Invalid timing');
   for (const key of ['nextId', 'nonCollidingGroup', 'collidingGroup']) if (!Number.isInteger(game.counters[key])) throw new Error('Invalid counters');
-  if (game.state.pendingPhysicsActions.some(action => !action || !['rain', 'bomb', 'shatter', 'saw'].includes(action.kind) || !Number.isFinite(action.dueAt))) throw new Error('Invalid delayed action');
+  for (const action of game.state.pendingPhysicsActions) {
+    if (!action || !['rain', 'bomb', 'shatter', 'saw'].includes(action.kind) || !Number.isFinite(action.dueAt)) {
+      throw new Error('Invalid delayed action');
+    }
+    if (action.dueAtExampleFrame !== undefined &&
+        (action.kind !== 'bomb' || !game.rubeMachine || !Number.isFinite(action.dueAtExampleFrame))) {
+      throw new Error('Invalid example fuse');
+    }
+  }
   function validShape(body) {
     const shape = body.physicsShape;
     if (shape === undefined) return body.circleRadius > 0 || body.vertices.length >= 3;
@@ -22339,9 +22666,14 @@ function readGameSave(serialized) {
 
 function restoreGameState(game) {
   finishClear(false);
+  exampleMachine = game.rubeMachine;
+  if (exampleMachine) {
+    setMachineViewport(ChaosRubeMachines.viewport(exampleMachine.phone));
+    exampleMachineArt = ChaosRubeMachines.prepare(exampleMachine, () => document.createElement('canvas'));
+  }
   const imported = game.bodies.filter(body => body.render?.machineUnits === true);
   if (imported.length) {
-    setMachineViewport({width:720,height:400});
+    if (!exampleMachine) setMachineViewport({width:720,height:400});
     for (const body of imported) registerMachineCollision(body, game.state.phaseBodies?.get(body));
   }
   Composite.clear(world, false, true);
@@ -22410,14 +22742,15 @@ function restoreGameState(game) {
   const oceanButton = document.getElementById('btn-ocean');
   oceanButton.style.background = oceanMode ? '#002255' : '#000a2a';
   oceanButton.style.boxShadow = oceanMode ? '0 0 12px #0066ff88' : 'none';
-  renderedObjectCount = game.bodies.filter(body => !body.isStatic || body.isAnchored).length;
+  renderedObjectCount = game.bodies.filter(body => !body.isStatic || body.isAnchored || body.exampleParked).length;
   objectCountDisplay.textContent = renderedObjectCount;
   for (const id of ['toolbar', 'chaos-bar', 'gravity-panel']) document.getElementById(id).style.display = lessonState.active && lessonState.config?.hideControls ? 'none' : '';
   window._gravFlipTimer = 0;
 }
 
-function showSaveFeedback(message) {
+function showSaveFeedback(message, exampleLoaded = false) {
   clearTimeout(saveFeedbackTimer);
+  saveFeedback.classList.toggle('example-loaded', exampleLoaded);
   saveFeedback.textContent = message;
   saveFeedbackTimer = setTimeout(() => { saveFeedback.textContent = ''; }, 5000);
 }
@@ -22495,7 +22828,7 @@ function promptExampleLoad(example) {
   requestSaveConfirmation(`Load ${example.name}?`, `${example.description} This replaces your current game. Your saved slots stay as they are.`, 'Load example', () => {
     try {
       loadExample(example.id);
-      showSaveFeedback(`LOADED ${example.name.toUpperCase()}`);
+      showSaveFeedback(`LOADED ${example.name.toUpperCase()}`, Boolean(exampleMachine));
       playSound(600, 0.12, 'sine', 0.06);
     } catch {
       showSaveFeedback('EXAMPLE CANNOT BE LOADED · TRY ANOTHER SCENE');

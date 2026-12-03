@@ -1,41 +1,39 @@
 # Example scenes on a phone
 
-On a phone, the three example scenes and the three user slots load from the visible save cluster by tap. Choosing an example opens the confirm dialog. LOAD and SAVE stay on screen; they are not buried in the horizontal chaos scroller.
+All six examples and the three user slots load from the visible save cluster by tap. The Rube Goldberg machines rearrange their equipment onto portrait playfields with the same station order and finale as the desktop scenes.
 
 ## Sub-features
 
-- `mobile-save-cluster` keeps `#save-slot`, `#btn-save`, and `#btn-load` inside `#save-cluster`, in the viewport on an iPhone-width screen.
-- `mobile-tap-example` starts `#save-confirm` when an `example:*` option is chosen. A tap on `#save-accept` loads that scene.
-- `mobile-tap-slots` saves and loads Slot 1–3 with `tap`, not `click`.
-- `mobile-slots-safe` leaves the user slot payload unchanged after the three example loads.
+- `mobile-save-cluster` keeps the slot picker, SAVE, and LOAD on screen above the chaos actions.
+- `mobile-tap-example` opens the confirmation on picker change and loads the scene with a tap on Load example.
+- `mobile-machine-layout` keeps each machine, its signal route, and the finale visible in the portrait playfield.
+- `mobile-slots-safe` preserves the user save while all six examples run, then loads the user’s saved scene by tap.
 
 ## How to get to it (user POV)
 
-- Open CHAOS. The save menu is on its own row above EXPLODE / QUAKE / …
-- The picker, SAVE, and LOAD share the first row. The scene description sits on the full-width row under them (at most two lines).
-- Open `Save slot`. Tap `⚙️ Kinetic Cascade`, `🌙 Halo Garden`, or `🏗️ Wreck Deck`.
-- Tap `Load example` in the confirm dialog.
-- To keep a personal scene, pick Slot 1–3, tap the canvas, tap `SAVE`, later tap `LOAD`.
+- Open the Save slot picker above the scrolling chaos actions and choose an entry under Examples.
+- Tap Load example. The one-line scene description is below the picker.
+- For the three Rube Goldberg scenes, follow the numbered labels and the moving signal. The upper-right label changes when the finale fires.
+- On a short phone, the object and chaos tool strips start collapsed during a machine run. Tap OBJECTS or CHAOS to reopen them. The save row stays available.
+- Select Slot 1–3 and use SAVE or LOAD for a user scene.
 
 ## Driving it with verify-chaos-engine
 
 Preconditions:
 
-- `./scripts/verify-chaos-engine doctor` reports the verification URL.
-- Chrome uses a fresh profile. The drive emulates Playwright-style device profiles from puppeteer `KnownDevices`: **iPhone 13** (`hasTouch: true`) and **Pixel 5**.
-- Every pointer action after emulate is `page.tap` / `touchscreen.tap`, not `page.click`.
+- `./scripts/verify-chaos-engine doctor` reports the isolated verification URL.
+- Use a fresh Chrome profile. The journey covers iPhone 13, Pixel 5, and the iPhone touch profile at 390×664. Pointer actions use `page.tap` or `touchscreen.tap`.
 
-- **Controls visible.** On the iPhone viewport, `#save-slot` and `#btn-load` have a positive `getBoundingClientRect` inside the viewport without scrolling `#chaos-actions`. Capture `iphone-13-01-menu.png`.
-- **Keep a user slot.** Select Slot 1, tap Ball, tap `#game`, tap SAVE. Remember `localStorage['chaos-engine-save-1']`.
-- **Tap each example.** For each `example:*` value, `select` it (the native picker path). `#save-confirm` opens from that change. Tap `#save-accept`. Feedback is `LOADED KINETIC CASCADE` / `HALO GARDEN` / `WRECK DECK`. Capture `iphone-13-02-kinetic-cascade.png`, `iphone-13-03-halo-garden.png`, `iphone-13-04-wreck-deck.png`.
-- **Tap the user slot.** Select Slot 1, tap LOAD, tap `#save-accept`. Feedback contains `LOADED SLOT`.
-- **Android pass.** Repeat the same taps on Pixel 5 (`pixel-5-*.png`).
-- **Proof.** `./scripts/verify-chaos-engine drive example-scenes-mobile` writes `result.json` with `passed: true`.
+- **Picker visibility.** Run `./scripts/verify-chaos-engine drive example-scenes-mobile`. Confirm the picker, SAVE, and LOAD are in the viewport before any scrolling.
+- **User slot.** Tap Ball, tap the playfield, and tap SAVE in Slot 1. Compare that payload with the one present after all the example runs.
+- **Original scenes.** Select Kinetic Cascade, Halo Garden, and Wreck Deck. Tap Load example and check the loaded feedback, object count, and gravity.
+- **Machines.** Select Cinder Foundry, Orbital Bloom, and Tidal Lock. Tap Load example and follow each machine to its finale. Check the fully visible portrait canvas, five ordered milestones at the midpoint, then all ten milestones in order and the final gravity. Check screenshots named `<device>-<id>-confirm.png`, `-start.png`, `-mid.png`, and `-finale.png`.
+- **Short screen tools.** At 390×664, use the OBJECTS and CHAOS toggles after the machine finishes. Confirm both tool strips reopen and SAVE and LOAD remain visible.
+- **User reload.** Select Slot 1, tap LOAD, and tap Load game. The original ball and slot payload are still available.
+- **Results.** Read `result.json` for all three touch layouts, the milestone times, and zero console and page errors.
 
 ## Gotchas
 
-- Do not use `page.click` to make the journey pass. If `tap` cannot hit `#save-accept`, the dialog is not actually usable on a touch device.
-- `page.select` is the harness stand-in for choosing a `<select>` option. The product path that must follow it is the `change` handler, not a hidden `click('#btn-load')`.
-- Main (pre-fix) keeps SAVE / LOAD at the far right of a ~1600px `touch-action: pan-x` bar. A journey that `scrollIntoView`s `#btn-load` before asserting visibility hides the bug.
-- Halo Garden still uses Moon gravity on a 390-wide canvas. If `#planet-name` is EARTH, the scene did not apply.
-- GitHub Pages serves the same `index.html` as main (`cache-control: max-age=600`). There is no service worker. After merge, a hard refresh is enough if a 10-minute edge cache is still hot.
+- `page.select` stands in for the native picker. The next action on a phone is a tap on the confirmation opened by the change.
+- Check control visibility first. Scrolling the controls into view before the check can hide a layout bug.
+- The 390×664 profile has less vertical room than the regular iPhone 13 profile. Inspect both the stage labels and the actual finale in its screenshots.
