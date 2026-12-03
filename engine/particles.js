@@ -30,6 +30,7 @@ globalThis.ChaosParticles = (() => {
   class ParticlePool {
     constructor(capacity = 65536) {
       this.capacity = capacity;
+      this.limit = capacity;
       this.length = 0;
       this.dropped = 0;
       this.x = new Float32Array(capacity);
@@ -48,7 +49,7 @@ globalThis.ChaosParticles = (() => {
     }
 
     emit(x, y, vx, vy, life, css, size, style = NORMAL, spin = 0, alpha = 1) {
-      if (this.length === this.capacity) {
+      if (this.length >= this.limit) {
         this.dropped++;
         return false;
       }

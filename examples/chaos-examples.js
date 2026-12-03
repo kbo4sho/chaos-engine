@@ -24,19 +24,19 @@ globalThis.ChaosExamples = Object.freeze({
       id: 'cinder-foundry',
       name: 'Cinder Foundry',
       emoji: '🔥',
-      description: 'Wash and sort two ore avalanches, then fire the furnace cannon into a masonry blast.'
+      description: 'Lift a freight billet, swing a wrecking ball and trip the twin gantries before the smelter pours into a twelve-charge furnace blast.'
     }),
     Object.freeze({
       id: 'orbital-bloom',
       name: 'Orbital Bloom',
       emoji: '🌌',
-      description: 'Run two star fields in parallel, then send a prism marble through twin portals to three firework banks.'
+      description: 'Launch guide stars through three portal pairs and a magnetic bend to wake the pinwheel galaxy and its four-wave aurora.'
     }),
     Object.freeze({
       id: 'tidal-lock',
       name: 'Tidal Lock',
       emoji: '🌊',
-      description: 'Drain two reservoirs, then send a pearl through the lock to lift six balloon swarms in Moon gravity.'
+      description: 'Ride a counterweight and cable shuttle into twin waterwheels, then open three lunar floodgates as ninety floats rise.'
     })
   ])
 });
