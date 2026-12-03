@@ -254,7 +254,7 @@ async function driveCoupledSaveLoad(page, originalSlot) {
   await page.select('#save-slot','example:cinder-foundry');
   await page.waitForSelector('#save-confirm[open]');
   await page.click('#save-accept');
-  await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.milestones.length >= 6);
+  await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.milestones.some(stage => stage.id === "chute"));
   await page.click('#btn-pause');
   const before = await progress();
   await page.select('#save-slot','2');
@@ -266,37 +266,41 @@ async function driveCoupledSaveLoad(page, originalSlot) {
   await page.select('#save-slot','2');
   await page.click('#btn-load');
   await page.waitForSelector('#save-confirm[open]');
+  const restoreStarted = await page.evaluate(() => performance.now());
   await page.click('#save-accept');
+  const restoreMs = Math.round(await page.evaluate(start => performance.now() - start, restoreStarted));
   const loaded = await readUi(page);
   const after = await progress();
   await shot(page,'09-foundry-restored.png');
+  const slot2Bytes = Buffer.byteLength(saved.storage['chaos-engine-save-2'] || '');
   record('machine-mid-chain-save-reload',
-    before.id === 'cinder-foundry' && before.milestones.length >= 6 && !before.finale &&
+    before.id === 'cinder-foundry' && before.milestones.some(stage => stage.id === 'chute') && !before.finale &&
     JSON.stringify(before) === JSON.stringify(after) && loaded.host?.paused &&
     saved.feedback.includes('SAVED TO SLOT 2') && loaded.feedback.includes('LOADED SLOT 2') &&
     parseSave(saved.storage['chaos-engine-save-2'])?.version === 1 &&
     loaded.storage['chaos-engine-save-2'] === saved.storage['chaos-engine-save-2'] &&
     loaded.storage['chaos-engine-save-1'] === originalSlot,
-  {before,after,paused:loaded.host?.paused,savedFeedback:saved.feedback,loadedFeedback:loaded.feedback});
+  {before,after,paused:loaded.host?.paused,slot2Bytes,restoreMs,savedFeedback:saved.feedback,loadedFeedback:loaded.feedback});
   await page.click('#btn-pause');
   await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.finale);
   await shot(page,'10-foundry-resumed-finale.png');
   const finale = await progress();
-  record('saved-machine-reaches-finale', finale.finale && finale.milestones.length === 10, finale);
+  record('saved-machine-reaches-finale', finale.finale && finale.milestones.length === RUBE_EXAMPLES[0].stages.length, finale);
 
   fs.writeFileSync(path.join(outDir,'machine-save-state.json'),JSON.stringify({
-    before,after,finale,slot1Unchanged:loaded.storage['chaos-engine-save-1'] === originalSlot,
+    before,after,finale,slot2Bytes,restoreMs,slot1Unchanged:loaded.storage['chaos-engine-save-1'] === originalSlot,
     slot2:parseSave(loaded.storage['chaos-engine-save-2'])
   },null,2));
 }
 
+const RELAY_STAGES = ['split','west-shower','east-shower','west-upper','east-upper','west-lower','east-lower','merge','dispatch'];
 const RUBE_EXAMPLES = [
   {id:'cinder-foundry', name:'Cinder Foundry', planet:'EARTH', finalePlanet:'EARTH',
-    stages:['ramp','dominos','transfer','seesaw','conveyor','chute','trigger','cannon','charge','blast']},
+    stages:[...RELAY_STAGES,'ramp','dominos','transfer','seesaw','conveyor','chute','trigger','cannon','charge','blast']},
   {id:'orbital-bloom', name:'Orbital Bloom', planet:'MARS', finalePlanet:'MARS',
-    stages:['funnel','rail','portal','trampoline','tripwire','wheel','magnet','chute','ignition','fireworks']},
+    stages:[...RELAY_STAGES,'funnel','rail','portal','trampoline','tripwire','wheel','magnet','chute','ignition','fireworks']},
   {id:'tidal-lock', name:'Tidal Lock', planet:'EARTH', finalePlanet:'MOON',
-    stages:['ramp','pendulum','pearl','sluice','spillway','conveyor','funnel','gravity','basket','tide']}
+    stages:[...RELAY_STAGES,'ramp','pendulum','pearl','sluice','spillway','conveyor','funnel','gravity','basket','tide']}
 ];
 const EXAMPLE_SLOTS = ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck',
   ...RUBE_EXAMPLES.map(({id}) => `example:${id}`)];
@@ -321,6 +325,41 @@ function showsSandboxControls({compact, toolbarVisible, chaosVisible, toolsExpan
   return !compact && toolbarVisible && chaosVisible && toolsExpanded && chaosExpanded;
 }
 
+async function measureExampleFrames(page, id) {
+  // Observer only. Start after the native confirmation click and sample the
+  // interval between rAF callbacks until the first rendered finale frame.
+  await page.evaluate(sceneId => {
+    const button = document.getElementById('save-accept');
+    button.addEventListener('click', () => {
+      let previous = 0;
+      cancelAnimationFrame(window.__exampleFrameRequest);
+      const intervals = [];
+      const capture = timestamp => {
+        const progress = window.ChaosEngine.getExampleProgress();
+        if (progress?.id === sceneId) {
+          if (previous) intervals.push(timestamp - previous);
+          previous = timestamp;
+          if (progress.finale) {
+            const totalMs = intervals.reduce((total, delta) => total + delta, 0);
+            intervals.sort((a,b) => a-b);
+            const worst = intervals.at(-1);
+            const p95 = intervals[Math.ceil(intervals.length * 0.95) - 1];
+            window.__exampleFrames = {
+              frames:intervals.length, totalMs, meanFps:1000 * intervals.length / totalMs,
+              p5Fps:1000 / p95, minFps:1000 / worst, longestFrameMs:worst,
+              physicsToWall:progress.elapsedMs / totalMs
+            };
+            return;
+          }
+        }
+        window.__exampleFrameRequest = requestAnimationFrame(capture);
+      };
+      window.__exampleFrames = null;
+      window.__exampleFrameRequest = requestAnimationFrame(capture);
+    }, {capture:true, once:true});
+  }, id);
+}
+
 async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   const key = prefix + scene.id;
   const pointer = tap ? tapEl : (tab, selector) => tab.click(selector);
@@ -335,6 +374,7 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   }
   const title = await page.$eval('#save-confirm-title', element => element.textContent);
   await shot(page, `${key}-confirm.png`);
+  await measureExampleFrames(page, scene.id);
   const acceptedAt = Date.now();
   await pointer(page, '#save-accept');
 
@@ -343,6 +383,7 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
     const rect = canvas.getBoundingClientRect();
     return {
       progress:window.ChaosEngine.getExampleProgress(), renderer:window.__chaosRenderStats.renderer,
+      assembly:window.ChaosEngine.getExampleTelemetry(),
       planet:document.getElementById('planet-name').textContent,
       feedback:document.getElementById('save-feedback').textContent,
       objCount:Number(document.getElementById('obj-count').textContent),
@@ -358,7 +399,7 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   record(`load-${key}`, title === `Load ${scene.name}?` &&
     start.feedback.includes(`LOADED ${scene.name.toUpperCase()}`) && start.objCount > 5 &&
     start.planet === scene.planet && start.progress?.id === scene.id && start.progress.milestones.length === 0 &&
-    start.canvas.inView && start.canvas.width === (tap ? 620 : 1200) && startPresentation.loadToastHidden &&
+    start.canvas.inView && start.canvas.width === (tap ? 960 : 1500) && (start.assembly?.total ?? 0) >= (tap ? 300 : 400) && startPresentation.loadToastHidden &&
     (prefix !== '390x664-' || (start.compactControls && start.canvas.displayWidth >= 300 &&
       !startPresentation.toolbarVisible && !startPresentation.chaosVisible)),
   {title, ...start, presentation:startPresentation});
@@ -366,29 +407,38 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   const waitForStages = count => page.waitForFunction((id, count) => {
     const progress = window.ChaosEngine.getExampleProgress();
     return progress?.id === id && progress.milestones.length >= count;
-  }, {timeout:26000}, scene.id, count);
+  }, {timeout:35000}, scene.id, count);
 
   try {
-    await waitForStages(5);
+    await waitForStages(2);
+    await shot(page, `${key}-avalanche.png`);
+    const midpoint = Math.floor(scene.stages.length / 2);
+    await waitForStages(midpoint);
     const mid = await probe();
     await shot(page, `${key}-mid.png`);
-    record(`mid-${key}`, !mid.progress.finale && mid.progress.milestones.slice(0, 5)
+    record(`mid-${key}`, !mid.progress.finale && mid.progress.milestones.slice(0, midpoint)
       .every((stage, index) => stage.id === scene.stages[index]), mid.progress);
 
     await waitForStages(scene.stages.length);
+    await page.waitForFunction(() => window.__exampleFrames?.frames > 0, {timeout:5000});
     const end = await probe();
+    const fps = await page.evaluate(() => window.__exampleFrames);
     await shot(page, `${key}-finale.png`);
     const milestones = end.progress.milestones;
     record(`finale-${key}`, end.progress.finale && end.planet === scene.finalePlanet &&
+      end.progress.elapsedMs >= 12000 && end.progress.elapsedMs <= 25000 &&
       milestones.length === scene.stages.length && milestones.every((stage, index) =>
         stage.id === scene.stages[index] && (index === 0 || stage.ms > milestones[index - 1].ms)),
-    {...end.progress, wallMs:Date.now() - acceptedAt, planet:end.planet});
+    {...end.progress, wallMs:Date.now() - acceptedAt, planet:end.planet, fps, assembly:end.assembly, renderer:end.renderer});
+    record(`physics-clock-${key}`, fps.physicsToWall >= 0.8 && fps.physicsToWall <= 1.15,
+      {physicsMs:end.progress.elapsedMs, ...fps});
     if (prefix === '390x664-') {
       const presentation = await examplePresentation(page);
       record(`finale-controls-${key}`, showsSandboxControls(presentation) &&
         !presentation.loadToastHidden && end.canvas.inView, {...presentation, canvas:end.canvas});
     }
   } catch (error) {
+    await page.evaluate(() => cancelAnimationFrame(window.__exampleFrameRequest));
     await shot(page, `${key}-stalled.png`);
     record(`finale-${key}`, false, {...await probe(), error:error.message});
   }

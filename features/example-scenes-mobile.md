@@ -13,7 +13,7 @@ All six examples and the three user slots load from the visible save cluster by 
 
 - Open the Save slot picker above the scrolling chaos actions and choose an entry under Examples.
 - Tap Load example. The one-line scene description is below the picker.
-- For the three Rube Goldberg scenes, follow the numbered labels and the moving cargo. The upper-right label changes when the finale fires.
+- For the three Rube Goldberg scenes, follow the active checkpoint, wing lamps and moving cargo. The upper-right label changes when the finale fires.
 - On a short phone, the object and chaos tool strips start collapsed during a machine run. Tap OBJECTS or CHAOS to reopen them. The normal controls return at the finale or after the first edit. The save row stays available.
 - Select Slot 1–3 and use SAVE or LOAD for a user scene.
 
@@ -27,11 +27,11 @@ Preconditions:
 - **Picker visibility.** Run `./scripts/verify-chaos-engine drive example-scenes-mobile`. Confirm the picker, SAVE, and LOAD are in the viewport before any scrolling.
 - **User slot.** Tap Ball, tap the playfield, and tap SAVE in Slot 1. Compare that payload with the one present after all the example runs.
 - **Original scenes.** Select Kinetic Cascade, Halo Garden, and Wreck Deck. Tap Load example and check the loaded feedback, object count, and gravity.
-- **Machines.** Select Cinder Foundry, Orbital Bloom, and Tidal Lock. Tap Load example and follow each machine to its finale. Check the fully visible portrait canvas, five ordered milestones at the midpoint, then all ten milestones in order and the final gravity. Check screenshots named `<device>-<id>-confirm.png`, `-start.png`, `-mid.png`, and `-finale.png`.
+- **Machines.** Select Cinder Foundry, Orbital Bloom, and Tidal Lock. Tap Load example and follow each machine to its finale. Check the fully visible portrait canvas, nine ordered milestones at the midpoint, then all nineteen milestones in order and the final gravity. Check screenshots named `<device>-<id>-confirm.png`, `-start.png`, `-mid.png`, and `-finale.png`.
 - **Short screen tools.** At 390×664, confirm both tool strips return automatically after each finale. Then close and reopen both strips with the OBJECTS and CHAOS toggles, and check that SAVE and LOAD remain visible.
 - **First edit.** At 390×664, reload Cinder Foundry, open OBJECTS, select Ball, and tap the playfield. Confirm a ball appears and the normal toolbar, chaos actions, and load feedback return before the finale.
 - **User reload.** Select Slot 1, tap LOAD, and tap Load game. The original ball and slot payload are still available.
-- **Results.** Read `result.json` for all three touch layouts, the milestone times, and zero console and page errors.
+- **Results.** Read `result.json` for all three touch layouts, the milestone times, peak particles, frame timing, and zero console and page errors.
 
 ## Gotchas
 

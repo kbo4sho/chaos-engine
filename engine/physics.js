@@ -1177,6 +1177,16 @@ globalThis.ChaosPhysics = (() => {
     collectRender(record);
   }
 
+  function freeBackend(engine) {
+    engine.rawVector.free();
+    engine.rawGravity.free();
+    engine.queryCenter.free();
+    engine.queryHalfSize.free();
+    engine.queue.free();
+    engine.backend.free();
+    engine.ready = false;
+  }
+
   function initializeEngine(engine) {
     const backend = engine.backend = new rapier.World({ x: 0, y: 0 });
     backend.timestep = FIXED_DT;
@@ -1297,11 +1307,19 @@ globalThis.ChaosPhysics = (() => {
       }
       return count;
     },
-    clear(engine) {
+    clear(engine, freshBackend = false) {
       engine.accumulator = 0;
       if (!engine.ready) return;
       engine.queue.clear();
       recyclePairs(engine);
+      if (freshBackend && engine.world.bodies.length === 0) {
+        // Authored runs start with the same Rapier handles and broad-phase
+        // insertion order even after playing a different scene in this tab.
+        freeBackend(engine);
+        engine.nextBodyOrder = 0;
+        engine.solverIterations = undefined;
+        initializeEngine(engine);
+      }
     },
     renderState(engine) { return engine.renderBodies; },
     dispose(engine) {
@@ -1311,13 +1329,7 @@ globalThis.ChaosPhysics = (() => {
       }
       Composite.clear(engine.world);
       Engine.clear(engine);
-      engine.rawVector.free();
-      engine.rawGravity.free();
-      engine.queryCenter.free();
-      engine.queryHalfSize.free();
-      engine.queue.free();
-      engine.backend.free();
-      engine.ready = false;
+      freeBackend(engine);
     }
   };
 

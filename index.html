@@ -1412,7 +1412,7 @@ function registerMachineCollision(body, originalPhaseFilter) {
   if (originalPhaseFilter?.category === 1) originalPhaseFilter.category = machineCollisionCategory;
 }
 let machineViewport = null;
-let exampleMachine = null, exampleMachineArt = null;
+let exampleMachine = null, exampleMachineArt = null, exampleTelemetry = null;
 
 function isExampleDemo() {
   return exampleMachine !== null && !exampleMachine.edited && exampleMachine.milestones.length < exampleMachine.ledger.length;
@@ -4083,7 +4083,8 @@ function explodeBomb(bomb) {
   // Visual explosion
   explosions.push({ x:pos.x, y:pos.y, r:0, maxR:radius, alpha:1 });
   // Particles
-  for (let i = 0; i < 30; i++) {
+  const sparkCount = Number.isInteger(bomb.blastSeed) ? 92 : 30;
+  for (let i = 0; i < sparkCount; i++) {
     const angle = random() * Math.PI * 2;
     const speed = 2 + random() * 6;
     particles.emit(
@@ -4724,7 +4725,7 @@ function drawClearVortex(timestamp) {
 }
 
 function finishClear(playFeedback = true) {
-  exampleMachine = exampleMachineArt = null;
+  exampleMachine = exampleMachineArt = exampleTelemetry = null;
   document.getElementById('save-feedback').classList.remove('example-loaded');
   setMachineViewport(null);
   clearAnimating = false;
@@ -10028,8 +10029,8 @@ const HATCH_WIDTH = 112;
 const HATCH_HEIGHT = 14;
 const HATCH_SPEED = 0.12;
 
-function getHatchPlacement(pos, canvasWidth, canvasHeight) {
-  const halfWidth = HATCH_WIDTH / 2;
+function getHatchPlacement(pos, canvasWidth, canvasHeight, width = HATCH_WIDTH) {
+  const halfWidth = width / 2;
   const centerX = Math.max(halfWidth + 16, Math.min(canvasWidth - halfWidth - 16, pos.x));
   const direction = centerX <= canvasWidth / 2 ? 1 : -1;
   const pivotY = Math.max(24, Math.min(canvasHeight - halfWidth - 24, pos.y));
@@ -10051,7 +10052,7 @@ function getHatchStep(currentAngle, targetAngle, maxStep = HATCH_SPEED) {
 }
 
 function setHatchAngle(entry, angle) {
-  const halfWidth = HATCH_WIDTH / 2;
+  const halfWidth = (entry.width ?? HATCH_WIDTH) / 2;
   const center = {
     x:entry.pivotX + entry.direction * Math.cos(angle) * halfWidth,
     y:entry.pivotY + entry.direction * Math.sin(angle) * halfWidth
@@ -10064,13 +10065,14 @@ function setHatchAngle(entry, angle) {
 }
 
 function createHatchBody(placement) {
-  const body = Bodies.rectangle(placement.centerX, placement.pivotY, HATCH_WIDTH, HATCH_HEIGHT, {
+  const width = placement.width ?? HATCH_WIDTH;
+  const body = Bodies.rectangle(placement.centerX, placement.pivotY, width, HATCH_HEIGHT, {
     isStatic:true,
     chamfer:{ radius:3 },
     friction:0.92,
     restitution:0.08,
     label:'hatch',
-    render:{ type:'hatch', color:'#ffc857', width:HATCH_WIDTH, height:HATCH_HEIGHT, direction:placement.direction }
+    render:{ type:'hatch', color:'#ffc857', width, height:HATCH_HEIGHT, direction:placement.direction }
   });
   body.isHatch = true;
   body.hatchOpen = false;
@@ -10163,19 +10165,18 @@ function placeOrToggleHatchAt(pos) {
 
 function updateHatches(timeScale = 1) {
   if (!hatches.length) return;
-  pruneHatches();
-  hatches.forEach(entry => {
+  for (const entry of hatches) {
+    if (entry.body.angle === entry.targetAngle) continue;
     const step = getHatchStep(entry.body.angle, entry.targetAngle, HATCH_SPEED * timeScale);
     setHatchAngle(entry, step.angle);
-    if (step.direction !== 0) {
-      Composite.allBodies(world).forEach(body => {
-        if (body.isStatic || body === entry.body) return;
-        if (Math.hypot(body.position.x - entry.pivotX, body.position.y - entry.pivotY) <= HATCH_WIDTH) {
-          Matter.Sleeping.set(body, false);
-        }
-      });
+    if (!step.direction) continue;
+    const width = entry.width ?? HATCH_WIDTH;
+    for (const body of Composite.allBodies(world)) {
+      if (!body.isStatic && Math.hypot(body.position.x - entry.pivotX, body.position.y - entry.pivotY) <= width) {
+        Matter.Sleeping.set(body, false);
+      }
     }
-  });
+  }
 }
 
 const PISTON_WIDTH = 28;
@@ -12097,28 +12098,27 @@ function getPointToTripwire(point, start, end) {
   };
 }
 
-function getTripwireCrossing(previous, current, start, end) {
-  const geometry = getTripwireGeometry(start, end);
-  const previousMetric = getPointToTripwire(previous, start, end);
-  const currentMetric = getPointToTripwire(current, start, end);
-  const denominator = previousMetric.signedDistance - currentMetric.signedDistance;
-  if (Math.abs(denominator) < 0.000001) {
-    return { crossed:false, progress:currentMetric.progress, point:currentMetric.closest };
+function getTripwireCrossing(previous, current, start, end, geometry = getTripwireGeometry(start, end), sample) {
+  const {tangent, normal, length} = geometry;
+  const prevDistance = (previous.x - start.x) * normal.x + (previous.y - start.y) * normal.y;
+  const distance = (current.x - start.x) * normal.x + (current.y - start.y) * normal.y;
+  const denominator = prevDistance - distance;
+  const travel = prevDistance / denominator;
+  if (Math.abs(denominator) < 0.000001 || travel < 0 || travel > 1) {
+    if (sample) return false;
+    const metric = getPointToTripwire(current, start, end);
+    return {crossed:false, progress:metric.progress, point:metric.closest};
   }
-  const travelProgress = previousMetric.signedDistance / denominator;
-  if (travelProgress < 0 || travelProgress > 1) {
-    return { crossed:false, progress:currentMetric.progress, point:currentMetric.closest };
+  const x = previous.x + (current.x - previous.x) * travel;
+  const y = previous.y + (current.y - previous.y) * travel;
+  const along = (x - start.x) * tangent.x + (y - start.y) * tangent.y;
+  const crossed = along >= 0 && along <= length;
+  if (!sample) return {crossed, progress:length ? along / length : 0, point:{x,y}};
+  if (crossed) {
+    sample.x = x;
+    sample.y = y;
   }
-  const point = {
-    x:previous.x + (current.x - previous.x) * travelProgress,
-    y:previous.y + (current.y - previous.y) * travelProgress
-  };
-  const along = (point.x - start.x) * geometry.tangent.x + (point.y - start.y) * geometry.tangent.y;
-  return {
-    crossed:along >= 0 && along <= geometry.length,
-    progress:geometry.length ? along / geometry.length : 0,
-    point
-  };
+  return crossed;
 }
 
 function getTripwireKickVelocity(velocity, geometry, direction, speed = TRIPWIRE_KICK_SPEED) {
@@ -12274,7 +12274,9 @@ function launchFireworkVolley(output) {
   for (let i = 0; i < output.shots.length; i++) {
     const rocket = output.shots[i];
     if (Composite.get(world,rocket.id,'body') !== rocket) continue;
-    rocket.fireworkFuseMs = engine.timing.timestamp + 570 + Math.abs(i - 2) * 145;
+    const rack = Math.floor(i / FIREWORK_COLORS.length);
+    const spread = i % FIREWORK_COLORS.length - 2;
+    rocket.fireworkFuseMs = engine.timing.timestamp + 570 + Math.abs(spread) * 145 + rack * 230;
     Matter.Sleeping.set(rocket,false);
   }
 }
@@ -12315,30 +12317,33 @@ function activateTripwireOutput(output) {
   }
 }
 
+const tripwireSample = {x:0,y:0};
+
 function updateTripwires() {
   if (!tripwires.length) return;
-  const dynamicBodies = Composite.allBodies(world).filter(body =>
-    !body.isStatic && body.label !== 'wall' && !body.isTarget
-  );
+  const bodies = Composite.allBodies(world);
   const liveBodies = Composite.bodySet(world);
-  tripwires.forEach(entry => {
-    if (entry.fired) return;
+  const bodyCount = bodies.length;
+  for (const entry of tripwires) {
+    if (entry.fired) continue;
     entry.cooldowns.forEach((frames, bodyId) => {
       if (frames <= 1) entry.cooldowns.delete(bodyId);
       else entry.cooldowns.set(bodyId, frames - 1);
     });
-    dynamicBodies.forEach(body => {
-      if (entry.cooldowns.has(body.id) || body.isSensor || !liveBodies.has(body)) return;
+    for (let i = 0; i < bodyCount; i++) {
+      const body = bodies[i];
+      if (!body || body.isStatic || body.isTarget || body.isSensor ||
+          entry.cooldowns.has(body.id) || !liveBodies.has(body)) continue;
+      if (entry.source && body !== entry.source &&
+          (!entry.source.isCannon || body.firedByCannonId !== entry.source.id)) continue;
       const previous = body.positionPrev || body.position;
-      const contact = getTripwireCrossing(previous, body.position, entry.start, entry.end);
-      if (!contact.crossed) return;
+      if (!getTripwireCrossing(previous, body.position, entry.start, entry.end, entry.geometry, tripwireSample)) continue;
       if (entry.output) {
-        if (entry.fired) return;
         entry.fired = true;
         activateTripwireOutput(entry.output);
-        addTripwireBurst(contact.point, null);
+        addTripwireBurst(tripwireSample, null);
         if (!isExampleDemo()) showTripwireFeedback('TRIPWIRE FIRED • ' + entry.output.kind.toUpperCase());
-        return;
+        break;
       }
       const velocity = getTripwireKickVelocity(body.velocity, entry.geometry, entry.direction);
       Body.setVelocity(body, velocity);
@@ -12349,12 +12354,12 @@ function updateTripwires() {
         x:entry.geometry.normal.x * entry.direction,
         y:entry.geometry.normal.y * entry.direction
       };
-      addTripwireBurst(contact.point, kick);
+      addTripwireBurst(tripwireSample, kick);
       if (!isExampleDemo()) showTripwireFeedback(`TRIPWIRE FIRED • ${getTripwireDirectionName(entry)}`);
       playSound(900 + Math.random() * 160, 0.08, 'sawtooth', 0.06);
       haptic([8, 5, 10]);
-    });
-  });
+    }
+  }
 }
 
 const SYRUP_RADIUS = 74;
@@ -20930,13 +20935,22 @@ function loop(timestamp) {
   lastTime = timestamp;
   // Wall-time effects keep their 60 Hz cadence. Slow motion solves every
   // animation frame, including frames between the fixed wall-time ticks.
-  gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 2 - 1);
-  const wallTick = gameAccumulator + 0.000001 >= Matter.STEP_MS;
-  if (wallTick) gameAccumulator -= Matter.STEP_MS;
   const slow = !paused && (timeWarpActive || sloMoActive);
-  if (wallTick || (slow && elapsed > 0)) {
-    tickSandbox(timestamp, slow ? elapsed : Matter.STEP_MS, slow ? 0.2 : 1, wallTick);
-    if (wallTick && !paused) updateMotionTrails(Composite.allBodies(world));
+  if (exampleMachine?.version === 3 && isExampleDemo() && !slow && !paused) {
+    gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 3);
+    while (gameAccumulator + 0.000001 >= Matter.STEP_MS) {
+      gameAccumulator -= Matter.STEP_MS;
+      tickSandbox(timestamp - gameAccumulator, Matter.STEP_MS, 1, true);
+      updateMotionTrails(Composite.allBodies(world));
+    }
+  } else {
+    gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 2 - 1);
+    const wallTick = gameAccumulator + 0.000001 >= Matter.STEP_MS;
+    if (wallTick) gameAccumulator -= Matter.STEP_MS;
+    if (wallTick || (slow && elapsed > 0)) {
+      tickSandbox(timestamp, slow ? elapsed : Matter.STEP_MS, slow ? 0.2 : 1, wallTick);
+      if (wallTick && !paused) updateMotionTrails(Composite.allBodies(world));
+    }
   }
 
   const allBodies = Composite.allBodies(world);
@@ -21505,6 +21519,10 @@ function loop(timestamp) {
     worldRenderer.drawPool(particles, birthGain);
   }
   window.__chaosRenderStats.particles = particles.length;
+  if (exampleTelemetry) {
+    exampleTelemetry.particlePeak = Math.max(exampleTelemetry.particlePeak, particles.length);
+    exampleTelemetry.trailPeak = Math.max(exampleTelemetry.trailPeak, trails.length);
+  }
   // Chromatic aberration (RGB split) on big impacts
   if (chromaticAberration > 0.5 && canvas.width > 0 && canvas.height > 0) {
     if (allBodies.length < Matter.CROWD_SIZE) {
@@ -21985,6 +22003,11 @@ setInterval(() => { if (lessonState.active && !paused && !document.getElementByI
 
 window.ChaosEngine = {
   getExampleProgress() { return globalThis.ChaosRubeMachines?.progress(exampleMachine) ?? null; },
+  getExampleTelemetry() {
+    if (!exampleTelemetry) return null;
+    const {assembly, particlePeak, trailPeak} = exampleTelemetry;
+    return {...assembly, bodyTypes:{...assembly.bodyTypes}, signals:{...assembly.signals}, particlePeak, trailPeak};
+  },
 
   // Load a lesson configuration
   loadLesson(config) {
@@ -22331,6 +22354,7 @@ const RUBE_TOOLS = {
   },
   bomb(x,y,seed) {
     const body = spawnToolAt('bomb',x,y);
+    Body.setStatic(body,true);
     body.blastSeed = seed;
     body.chainFuseMs = 210 + seed % 60;
     return body;
@@ -22355,18 +22379,19 @@ const RUBE_TOOLS = {
     body.isTrampoline = true;
     return this.add(body);
   },
-  tripwire(x1,y1,x2,y2,direction,output) {
+  tripwire(x1,y1,x2,y2,direction,output,source) {
     const start = {x:x1,y:y1}, end = {x:x2,y:y2};
     const entry = {id:nextTripwireId++,start,end,geometry:getTripwireGeometry(start,end),direction,cooldowns:new Map()};
     if (output) entry.output = output;
+    if (source) entry.source = source;
     tripwires.push(entry);
     return entry;
   },
-  pinwheel(x,y) {
+  pinwheel(x,y,scale = 0.72) {
     const entry = createPinwheelAssembly({x,y}, 0);
-    Body.scale(entry.body,0.72,0.72);
+    Body.scale(entry.body,scale,scale);
     Body.setDensity(entry.body,0.00045);
-    entry.body.render.size *= 0.72;
+    entry.body.render.size *= scale;
     this.add(entry.body);
     Composite.add(world, entry.constraint);
     pinwheels.push(entry);
@@ -22396,8 +22421,11 @@ const RUBE_TOOLS = {
     baskets.push(body);
     return this.add(body);
   },
-  hatch(x,y,openUpward) {
-    const placement = getHatchPlacement({x,y},canvas.width,canvas.height);
+  hatch(x,y,openUpward,direction,width = HATCH_WIDTH) {
+    const placement = getHatchPlacement({x,y},canvas.width,canvas.height,width);
+    placement.width = width;
+    placement.direction = direction ?? placement.direction;
+    placement.pivotX = placement.centerX - placement.direction * width / 2;
     const body = this.add(createHatchBody(placement));
     const entry = {...placement,body,openUpward,targetAngle:0};
     hatches.push(entry);
@@ -22425,6 +22453,8 @@ function buildRubeExample(id) {
   frozenVelocities.clear();
   window._ultraChaosHue = null;
   setMachineViewport(ChaosRubeMachines.viewport(phone));
+  engine.timing.timestamp = engine.timing.lastDelta = 0;
+  engine.timing.timeScale = 1;
   exampleMachine = ChaosRubeMachines.build(id, RUBE_TOOLS, phone);
 }
 
@@ -22554,9 +22584,10 @@ function readGameSave(serialized) {
     }
   }
   for (const entry of game.state.tripwires) {
-    const {output} = entry;
-    if (output === undefined) continue;
+    const {output,source} = entry;
     const savedBody = body => body?.type === 'body' && Number.isInteger(body.id);
+    if (source !== undefined && !savedBody(source)) throw new Error('Invalid tripwire cargo');
+    if (output === undefined) continue;
     if (!output || typeof output !== 'object' ||
         entry.fired !== undefined && typeof entry.fired !== 'boolean') throw new Error('Invalid tripwire output');
     switch (output.kind) {
@@ -22577,7 +22608,7 @@ function readGameSave(serialized) {
         break;
       case 'fireworks':
         if (!vector(output) || !Array.isArray(output.shots) ||
-            output.shots.length !== 5 || output.shots.some(shot => !savedBody(shot))) throw new Error('Invalid tripwire fireworks');
+            ![5,15].includes(output.shots.length) || output.shots.some(shot => !savedBody(shot))) throw new Error('Invalid tripwire fireworks');
         break;
       default: throw new Error('Unknown tripwire output');
     }
@@ -22691,11 +22722,28 @@ function readGameSave(serialized) {
   return game;
 }
 
+function measureExampleAssembly(bodies, constraints) {
+  const bodyTypes = {};
+  let dynamic = 0;
+  for (const body of bodies) {
+    const type = body.label === 'pachinko pin' ? 'pachinko-pin' : body.render.type;
+    bodyTypes[type] = (bodyTypes[type] ?? 0) + 1;
+    if (!body.isStatic) dynamic++;
+  }
+  const signals = {};
+  for (const entry of tripwires) {
+    const kind = entry.output?.kind ?? 'kick';
+    signals[kind] = (signals[kind] ?? 0) + 1;
+  }
+  return {total:bodies.length, dynamic, static:bodies.length-dynamic, bodyTypes,
+    constraints:constraints.length, portals:portals.length, tripwires:tripwires.length, signals};
+}
+
 function restoreGameState(game) {
   finishClear(false);
   exampleMachine = game.rubeMachine;
   if (exampleMachine) {
-    setMachineViewport(ChaosRubeMachines.viewport(exampleMachine.phone));
+    setMachineViewport(ChaosRubeMachines.viewport(exampleMachine.phone, exampleMachine.version));
     exampleMachineArt = ChaosRubeMachines.prepare(exampleMachine, () => document.createElement('canvas'));
   }
   const imported = game.bodies.filter(body => body.render?.machineUnits === true);
@@ -22704,7 +22752,7 @@ function restoreGameState(game) {
     for (const body of imported) registerMachineCollision(body, game.state.phaseBodies?.get(body));
   }
   Composite.clear(world, false, true);
-  Engine.clear(engine);
+  Engine.clear(engine, exampleMachine?.version === 3);
   // The same decoded objects populate both the world and the tool registries.
   ({
     paused, currentTool, drawMode, rocketBodies, windForce, windTimer,
@@ -22725,6 +22773,9 @@ function restoreGameState(game) {
     rails, sieves, winches, tripwires, nextTripwireId, ratchetBodies, breaklinks, dampers, pulleys, onewayGates, torsions, syrupPools, keelBodies, cams, hopperBodies, racks, latchArmed, latches, clutches,
     vortexActive, vortexTimer, vortexCenter, pendingPhysicsActions
   } = game.state);
+  if (exampleMachine?.version === 3) {
+    exampleTelemetry = {assembly:measureExampleAssembly(game.bodies,game.constraints), particlePeak:0, trailPeak:0};
+  }
   Object.assign(lessonState, game.lesson); // Keep host callbacks registered in this page.
   Object.assign(engine.gravity, game.gravity);
   Object.assign(engine.timing, game.timing);
