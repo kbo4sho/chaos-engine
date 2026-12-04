@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import fs from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { installSandboxPhysics, releaseSandboxOnClose } from './helpers/rapier-sandbox.js';
 
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -187,9 +188,17 @@ describe('Built-in example scenes', () => {
 });
 
 const rubeMachines = [
-  ['cinder-foundry', 'Cinder Foundry', ['ramp','dominos','transfer','seesaw','conveyor','chute','trigger','cannon','charge','blast']],
-  ['orbital-bloom', 'Orbital Bloom', ['funnel','rail','portal','trampoline','tripwire','wheel','magnet','chute','ignition','fireworks']],
-  ['tidal-lock', 'Tidal Lock', ['ramp','pendulum','pearl','sluice','spillway','conveyor','funnel','gravity','basket','tide']]
+  ['cinder-foundry', 'Cinder Foundry', ['press','billet','lift','top','hammer','tip','belt','first','row-1','row-2','row-3','row-4','smelter','west-forge','east-forge','pour','shot-a','shot-b','blast'], 550],
+  ['orbital-bloom', 'Orbital Bloom', ['updraft','cup','array-a','array-b','repeller','attractor','array-c','spring','crown','violet','blue','galaxy','west-gate','east-gate','focus','wave-1','wave-2','wave-3','fireworks'], 450],
+  ['tidal-lock', 'Tidal Lock', ['head','counter','cable','cam','kicker','belt','split','west-wheel','east-wheel','west-flow','east-flow','gravity','gate-1','vent-1','gate-2','vent-2','gate-3','tide'], 500]
+];
+const cuts = [
+  ['cinder-foundry','wrecking hammer',4],
+  ['cinder-foundry','pour collector',15],
+  ['orbital-bloom','updraft crown',1],
+  ['orbital-bloom','focus crystal',14],
+  ['tidal-lock','counterweight crown',1],
+  ['tidal-lock','tailrace mixing bed',11]
 ];
 
 function advanceExample(api, frames, stopAfter) {
@@ -203,7 +212,7 @@ function advanceExample(api, frames, stopAfter) {
 }
 
 const machineSizes = [{width:1280,height:800}, {width:390,height:664}];
-const chainTimeout = 1320;
+const chainTimeout = 1500;
 
 function loadMachine(api, id) {
   const slot = api.window.document.getElementById('save-slot');
@@ -264,15 +273,57 @@ function expectToolFeedback(api) {
 }
 
 describe('Rube Goldberg example machines', () => {
+  it('prefers an overlapping Orbital Bloom star-gate rail to the focus crystal when erasing', () => {
+    for (const size of machineSizes) {
+      const api = gameHarness({}, size);
+      loadMachine(api,'orbital-bloom');
+      const inspect = label => api.window.ChaosEngine.getExampleInspection(label).part;
+      const rail = inspect('west star gate');
+      const crystal = inspect('focus crystal');
+      const hits = api.run(`Matter.Query.point(Composite.allBodies(world),${JSON.stringify(rail)})
+        .map(body => [body.label,body.isSensor])`);
+      expect(hits).toContainEqual(['west star gate',false]);
+      expect(hits).toContainEqual(['focus crystal',true]);
+
+      api.window.document.querySelector('[data-tool="eraser"]').click();
+      api.tap(rail.x,rail.y);
+      expect(inspect('west star gate')).toBeNull();
+      expect(inspect('focus crystal')).toEqual(crystal);
+      expect(api.errors).toEqual([]);
+      api.window.close();
+    }
+  });
+
+  it('loads and finishes a PR #12 v2 Orbital Bloom save from Slot 2', () => {
+    const fixture = new URL('./fixtures/pr-12-orbital-bloom-v2.json.gz', import.meta.url);
+    const raw = gunzipSync(fs.readFileSync(fixture)).toString();
+    const api = gameHarness({'chaos-engine-save-2':raw},machineSizes[0]);
+    api.window.document.getElementById('save-slot').value = '2';
+    api.click('btn-load');
+    api.click('save-accept');
+    expect(api.feedback()).toBe('LOADED SLOT 2');
+    expect(api.run('exampleMachine.version')).toBe(2);
+    expect(api.run('canvas.width')).toBe(1200);
+    const restored = api.window.ChaosEngine.getExampleProgress();
+    expect(restored).toMatchObject({id:'orbital-bloom',active:'tripwire',elapsedMs:2817,finale:false});
+    expect(restored.milestones.map(stage => stage.id)).toEqual(['funnel','rail','portal','trampoline']);
+    const finished = advanceExample(api,180,10);
+    expect(finished.finale).toBe(true);
+    expect(finished.milestones.slice(4).map(stage => stage.id))
+      .toEqual(['tripwire','wheel','magnet','chute','ignition','fireworks']);
+    expect(api.window.localStorage.getItem('chaos-engine-save-2')).toBe(raw);
+    expect(api.errors).toEqual([]);
+  });
+
   it('returns the full sandbox HUD and controls at the finale and after reloading it', () => {
     const api = gameHarness({}, machineSizes[1]);
     loadMachine(api, 'cinder-foundry');
-    expect(advanceExample(api, chainTimeout, 8).finale).toBe(false);
+    expect(advanceExample(api, chainTimeout, 17).finale).toBe(false);
     expectDemoPresentation(api, true);
     expect(api.window.document.getElementById('cannon-feedback').classList.contains('active')).toBe(false);
     expect(api.window.document.getElementById('tripwire-feedback').classList.contains('active')).toBe(false);
 
-    expect(advanceExample(api, chainTimeout, 10).finale).toBe(true);
+    expect(advanceExample(api, chainTimeout, 19).finale).toBe(true);
     expectDemoPresentation(api, false);
     const restored = reloadMachine(api);
     expect(restored.window.ChaosEngine.getExampleProgress().finale).toBe(true);
@@ -306,7 +357,7 @@ describe('Rube Goldberg example machines', () => {
         const {x,y} = api.run({
           ball:'({x:25,y:65})',
           seesaw:'({x:85,y:115})',
-          eraser:'Composite.allBodies(world).find(body => body.label === "feed ore").position',
+          eraser:'Composite.allBodies(world).find(body => body.label === "freight billet").position',
           cannon:'cannons[0].position'
         }[tool]);
         if (tool === 'seesaw') {
@@ -329,7 +380,7 @@ describe('Rube Goldberg example machines', () => {
     }
   );
 
-  it.each(rubeMachines)('completes %s five times through LOAD on desktop and phone', (id, name, stages) => {
+  it.each(rubeMachines)('completes %s five times through LOAD on desktop and phone', (id, name, stages, minimumBodies) => {
     for (const size of machineSizes) {
       const api = gameHarness({}, size);
       const timings = [];
@@ -346,8 +397,29 @@ describe('Rube Goldberg example machines', () => {
         const progress = advanceExample(api, chainTimeout, stages.length);
         expect(progress.milestones.map(stage => stage.id), JSON.stringify(progress)).toEqual(stages);
         expect(progress.finale).toBe(true);
+        expect(progress.elapsedMs).toBeGreaterThanOrEqual(12000);
+        expect(progress.elapsedMs).toBeLessThanOrEqual(25000);
+        const assembly = api.window.ChaosEngine.getExampleTelemetry();
+        expect(assembly.total).toBeGreaterThanOrEqual(size.width > 600 ? 850 : minimumBodies);
+        if (size.width > 600) {
+          expect(assembly.dynamic).toBeGreaterThanOrEqual(650);
+          expect((assembly.bounds.maxX - assembly.bounds.minX) / assembly.viewportWidth).toBeGreaterThanOrEqual(0.85);
+        }
+        expect(assembly.total).toBe(assembly.dynamic + assembly.static);
         const times = progress.milestones.map(stage => stage.ms);
         expect(times.every((ms, i) => i === 0 || ms > times[i - 1])).toBe(true);
+        if (id === 'tidal-lock' && size.width === 1280) {
+          const eastTailrace = progress.milestones.find(stage => stage.id === 'east-flow');
+          expect(eastTailrace.ms).toBeLessThanOrEqual(14000);
+          expect(progress.elapsedMs).toBeGreaterThanOrEqual(13000);
+          expect(progress.elapsedMs).toBeLessThanOrEqual(16000);
+          const escapedPearls = api.run(`(() => {
+            const bodies = Composite.allBodies(world);
+            const wall = bodies.find(body => body.label === 'east terrace wall');
+            return bodies.filter(body => body.label === 'flood pearl 1' && body.position.x > wall.bounds.max.x).length;
+          })()`);
+          expect(escapedPearls).toBe(0);
+        }
         timings.push(times);
         expect(api.errors).toEqual([]);
       }
@@ -359,42 +431,58 @@ describe('Rube Goldberg example machines', () => {
       }
       api.window.close();
     }
-  }, 30000);
+  }, 45000);
 
-  it.each([
-    ['cinder-foundry', 'conveyor', 4],
-    ['cinder-foundry', 'return chute', 5],
-    ['orbital-bloom', 'trampoline', 3],
-    ['orbital-bloom', 'launch chute', 7],
-    ['tidal-lock', 'wrecking-ball', 1],
-    ['tidal-lock', 'spillway', 4]
-  ])('fails %s at the missing %s on both layouts', (id, part, completed) => {
+  it.each(cuts)('fails %s at the missing %s on both layouts', (id, part, completed) => {
     const stages = rubeMachines.find(machine => machine[0] === id)[2];
     for (const size of machineSizes) {
       const api = gameHarness({}, size);
-      loadMachine(api, id);
-      expect(api.run(`(() => {
-        const name = ${JSON.stringify(part)};
-        const body = Composite.allBodies(world).find(b => b.label === name || b.render?.type === name);
-        return body && eraseBodyAt(body.position) && !Composite.bodySet(world).has(body);
-      })()`)).toBe(true);
-      const result = advanceExample(api, chainTimeout, stages.length);
-      expect(result.elapsedMs).toBe(22000);
+      loadMachine(api,id);
+      api.window.document.querySelector('[data-tool="eraser"]').click();
+      const inspection = () => api.window.ChaosEngine.getExampleInspection(part);
+      const point = inspection().part;
+      expect(point,part).toBeTruthy();
+      api.tap(point.x,point.y);
+      expect(inspection().part,part).toBeNull();
+      const result = advanceExample(api,chainTimeout,stages.length);
+      expect(result.elapsedMs).toBe(chainTimeout * 1000 / 60);
       expect(result.finale).toBe(false);
-      expect(result.milestones.map(stage => stage.id)).toEqual(stages.slice(0, completed));
-      // Check the live observations too. An ordered UI alone could hide a
-      // downstream tool that still ran after an earlier checkpoint failed.
-      expect(api.run(`exampleMachine.ledger.slice(${completed}).map(witness => witness.reached)`))
-        .toEqual(Array(stages.length - completed).fill(false));
+      expect(result.milestones.map(stage => stage.id)).toEqual(stages.slice(0,completed));
+      expect(inspection().reached).toEqual(stages.slice(0,completed));
       expect(api.errors).toEqual([]);
       api.window.close();
     }
-  }, 30000);
+  },45000);
 
   it.each([
-    ['cinder-foundry', 9, 'blast', 'pendingPhysicsActions.some(action => action.kind === "bomb")'],
-    ['orbital-bloom', 9, 'fireworks', 'rocketBodies.length === 5 && rocketBodies.every(rocket => Number.isFinite(rocket.fireworkFuseMs))'],
-    ['tidal-lock', 9, 'tide', 'hatches.length === 3 && hatches.every(entry => entry.body.hatchOpen)']
+    ['cinder-foundry','gantry turn 2','row-4','smelter'],
+    ['orbital-bloom','C₁','array-b','crown'],
+    ['tidal-lock','conveyor','split','gravity']
+  ])('checks a second coupled path in %s with the %s erased', (id,part,upstream,downstream) => {
+    for (const size of machineSizes) {
+      const api = gameHarness({},size);
+      loadMachine(api,id);
+      const inspection = () => api.window.ChaosEngine.getExampleInspection(part);
+      const point = part === 'conveyor'
+        ? api.run('conveyors[3].position')
+        : inspection().part;
+      api.window.document.querySelector('[data-tool="eraser"]').click();
+      const before = api.run('Composite.allBodies(world).length + portals.filter(portal => !portal.disabled).length');
+      api.tap(point.x,point.y);
+      expect(api.run('Composite.allBodies(world).length + portals.filter(portal => !portal.disabled).length')).toBeLessThan(before);
+      const progress = advanceExample(api,chainTimeout,25);
+      expect(progress.finale).toBe(false);
+      expect(inspection().reached).toContain(upstream);
+      expect(inspection().reached).not.toContain(downstream);
+      expect(api.errors).toEqual([]);
+      api.window.close();
+    }
+  },45000);
+
+  it.each([
+    ['cinder-foundry', 18, 'blast', 'pendingPhysicsActions.some(action => action.kind === "bomb")'],
+    ['orbital-bloom', 18, 'fireworks', 'rocketBodies.length === (exampleMachine.phone ? 5 : 7) && rocketBodies.every(rocket => Number.isFinite(rocket.fireworkFuseMs))'],
+    ['tidal-lock', 17, 'tide', 'hatches.length === 3 && hatches.every(entry => entry.body.hatchOpen)']
   ])('restores %s and its in-flight machinery after a page reload', (id, checkpoint, active, inFlight) => {
     for (const size of machineSizes) {
       const api = gameHarness({}, size);
@@ -417,7 +505,7 @@ describe('Rube Goldberg example machines', () => {
       expect(reloaded.feedback()).toContain('LOADED SLOT 2');
       expect(reloaded.window.ChaosEngine.getExampleProgress()).toEqual(before);
       expect(reloaded.run(inFlight)).toBe(true);
-      expect(advanceExample(reloaded, 180, 10).finale).toBe(true);
+      expect(advanceExample(reloaded, 180, checkpoint + 1).finale).toBe(true);
       reloaded.click('btn-clear');
       reloaded.click('btn-clear');
       expect(reloaded.window.ChaosEngine.getExampleProgress()).toBeNull();

@@ -1412,7 +1412,7 @@ function registerMachineCollision(body, originalPhaseFilter) {
   if (originalPhaseFilter?.category === 1) originalPhaseFilter.category = machineCollisionCategory;
 }
 let machineViewport = null;
-let exampleMachine = null, exampleMachineArt = null;
+let exampleMachine = null, exampleMachineArt = null, exampleTelemetry = null;
 
 function isExampleDemo() {
   return exampleMachine !== null && !exampleMachine.edited && exampleMachine.milestones.length < exampleMachine.ledger.length;
@@ -1437,6 +1437,7 @@ function resizeMachineDisplay() {
 }
 
 function endExamplePresentation() {
+  particles.limit = particles.capacity;
   document.getElementById('save-feedback').classList.remove('example-loaded');
   if (app.classList.contains('compact-example')) {
     updateExampleControls();
@@ -1507,7 +1508,7 @@ let antiGravTimer = 0;
 const trails = new ChaosParticles.ParticlePool(); // afterimages draw beneath the bodies
 let timeWarpActive = false;
 let timeWarpTimer = 0;
-let portals = []; // array of {x, y, color, partner} — max 2, linked pair
+let portals = []; // linked pairs share the same sandbox teleport solver
 let portalCooldowns = new Map(); // body.id -> cooldown frames to prevent re-teleport
 let bumpers = []; // placed pinball bumpers {body, hitFlash}
 let gravityAngle = 0; // 0=down, 1=right, 2=up, 3=left
@@ -3758,7 +3759,7 @@ function drawFireworkRocket(ctx, color, thrusting) {
 
 function drawRocketSprite(ctx, b, color) {
   const kind = normalizeRocketKind(b.render?.rocketKind);
-  const thrusting = !b.isSleeping && (!b.fireworkFlight || b.fireworkFuseMs !== undefined);
+  const thrusting = !b.isSleeping && isRocketBurning(b);
   if (kind === 'shuttle') drawShuttleRocket(ctx, color, thrusting);
   else if (kind === 'firework') drawFireworkRocket(ctx, color, thrusting);
   else drawClassicRocket(ctx, color, thrusting);
@@ -4073,6 +4074,7 @@ function createRagdoll(x, y) {
 }
 
 // ── BOMB EXPLOSION ──
+const bombSparkColors = ['#ff3333','#ff6600','#ffaa00','#ff0000'];
 function explodeBomb(bomb) {
   const random = Number.isInteger(bomb.blastSeed) ? createExampleRandom(bomb.blastSeed) : Math.random;
   bomb.detonated = true;
@@ -4083,12 +4085,18 @@ function explodeBomb(bomb) {
   // Visual explosion
   explosions.push({ x:pos.x, y:pos.y, r:0, maxR:radius, alpha:1 });
   // Particles
-  for (let i = 0; i < 30; i++) {
-    const angle = random() * Math.PI * 2;
-    const speed = 2 + random() * 6;
+  const seeded = Number.isInteger(bomb.blastSeed);
+  const ordinarySparks = seeded ? (exampleMachine?.phone ? 34 : 76) : 30;
+  const sparkCount = seeded ? (exampleMachine?.phone ? 48 : exampleMachine?.wide ? 460 : ordinarySparks) : ordinarySparks;
+  // Extra visual sparks leave the seeded blast's force draws unchanged.
+  const extraSparkRandom = sparkCount > ordinarySparks ? createExampleRandom(bomb.blastSeed ^ 0x9e3779b9) : random;
+  for (let i = 0; i < sparkCount; i++) {
+    const sparkRandom = i < ordinarySparks ? random : extraSparkRandom;
+    const angle = sparkRandom() * Math.PI * 2;
+    const speed = 2 + sparkRandom() * 6;
     particles.emit(
       pos.x, pos.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
-      0.5 + random()*0.5, ['#ff3333','#ff6600','#ffaa00','#ff0000'][Math.floor(random()*4)], 2 + random()*4
+      0.5 + sparkRandom()*0.5, bombSparkColors[Math.floor(sparkRandom()*4)], 2 + sparkRandom()*4
     );
   }
 
@@ -4185,30 +4193,31 @@ function shatterBlock(b) {
 
 // ── PORTALS ──
 function placePortal(x, y) {
-  const portalColors = ['#cc00ff', '#00ffcc'];
   if (portals.length >= 2) {
     // Replace oldest pair — start fresh
     portals = [];
   }
   const idx = portals.length;
-  const portal = { x, y, color: portalColors[idx], radius: 30, spawnTime: performance.now() };
-  portals.push(portal);
-  // Link partners
-  if (portals.length === 2) {
+  const portal = addPortal(x,y,30,idx ? '#00ffcc' : '#cc00ff');
+  if (idx === 1) {
     portals[0].partner = 1;
     portals[1].partner = 0;
   }
   playSound(600 + idx * 400, 0.2, 'sine', 0.1);
   playSound(900 + idx * 300, 0.15, 'square', 0.05);
-  // Spawn burst
   for (let i = 0; i < 15; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 2 + Math.random() * 4;
-    particles.emit(
-      x, y, Math.cos(angle)*speed, Math.sin(angle)*speed,
-      0.5 + Math.random()*0.5, portalColors[idx], 2 + Math.random()*3
-    );
+    particles.emit(x,y,Math.cos(angle)*speed,Math.sin(angle)*speed,
+      0.5 + Math.random()*0.5,portal.color,2 + Math.random()*3);
   }
+}
+
+function addPortal(x,y,radius,color,name) {
+  const portal = {x,y,color,radius,spawnTime:performance.now()};
+  if (name) portal.name = name;
+  portals.push(portal);
+  return portal;
 }
 
 // ── RANDOM EXPLOSION (CHAOS BUTTON) ──
@@ -4724,7 +4733,7 @@ function drawClearVortex(timestamp) {
 }
 
 function finishClear(playFeedback = true) {
-  exampleMachine = exampleMachineArt = null;
+  exampleMachine = exampleMachineArt = exampleTelemetry = null;
   document.getElementById('save-feedback').classList.remove('example-loaded');
   setMachineViewport(null);
   clearAnimating = false;
@@ -4761,6 +4770,7 @@ function finishClear(playFeedback = true) {
   comboTimer = 0;
   comboFlash = 0;
   particles.clear();
+  particles.limit = particles.capacity;
   trails.clear();
   explosions = [];
   resetCollisionHeatmap();
@@ -5203,9 +5213,23 @@ function addErasePoof(b) {
   }
 }
 
+// Point hits are in insertion order. Prefer a physical part over an
+// overlapping sensor while preserving the order within each kind.
+function pickBodyHit(hits) {
+  for (let i = hits.length - 1; i >= 0; i--) {
+    if (!hits[i].isSensor) return hits[i];
+  }
+  return hits.at(-1);
+}
+
 function eraseBodyAt(pos) {
+  for (const portal of portals) {
+    if (!portal.name || portal.disabled || Math.hypot(pos.x-portal.x,pos.y-portal.y) > portal.radius) continue;
+    portal.disabled = true;
+    return true;
+  }
   const erasableBodies = Matter.Query.nearby(world, pos, 44).filter(isErasableBody);
-  let target = Matter.Query.point(erasableBodies, pos).filter(isErasableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(erasableBodies, pos).filter(isErasableBody));
 
   if (!target) {
     let nearestDist = 44;
@@ -5213,7 +5237,8 @@ function eraseBodyAt(pos) {
       const dx = b.position.x - pos.x;
       const dy = b.position.y - pos.y;
       const dist = Math.sqrt(dx*dx + dy*dy);
-      if (dist < nearestDist) {
+      if (dist < 44 && (!target || (target.isSensor && !b.isSensor) ||
+          (target.isSensor === b.isSensor && dist < nearestDist))) {
         target = b;
         nearestDist = dist;
       }
@@ -5438,7 +5463,7 @@ function addAnchorBurst(body, anchored) {
 
 function toggleAnchorAt(pos) {
   const anchorableBodies = Matter.Query.nearby(world, pos, 46).filter(isAnchorableBody);
-  let target = Matter.Query.point(anchorableBodies, pos).filter(isAnchorableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(anchorableBodies, pos).filter(isAnchorableBody));
 
   // A forgiving fallback keeps small objects easy to hit on touch screens.
   if (!target) {
@@ -5534,7 +5559,7 @@ function showResizeFeedback(scale, growing) {
 
 function resizeBodyAt(pos) {
   const resizableBodies = Matter.Query.nearby(world, pos, 46).filter(isResizableBody);
-  let target = Matter.Query.point(resizableBodies, pos).filter(isResizableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(resizableBodies, pos).filter(isResizableBody));
 
   // Keep small bodies practical to target on phones without resizing nearby assemblies.
   if (!target) {
@@ -5651,7 +5676,7 @@ function addCloneBurst(source, clone) {
 
 function cloneBodyAt(pos) {
   const cloneableBodies = Matter.Query.nearby(world, pos, 46).filter(isCloneableBody);
-  let source = Matter.Query.point(cloneableBodies, pos).filter(isCloneableBody).pop();
+  let source = pickBodyHit(Matter.Query.point(cloneableBodies, pos).filter(isCloneableBody));
 
   // Keep small bodies easy to duplicate with a fingertip-sized target.
   if (!source) {
@@ -5740,7 +5765,7 @@ function addFissionBurst(position, color) {
 
 function fissionBodyAt(pos) {
   const fissionableBodies = Matter.Query.nearby(world, pos, 46).filter(isFissionableBody);
-  let source = Matter.Query.point(fissionableBodies, pos).filter(isFissionableBody).pop();
+  let source = pickBodyHit(Matter.Query.point(fissionableBodies, pos).filter(isFissionableBody));
 
   // A fingertip-sized fallback keeps narrow dominoes and pins practical on phones.
   if (!source) {
@@ -5916,7 +5941,7 @@ function applyAlchemyMode(body, mode) {
 
 function transmuteBodyAt(pos) {
   const alchemyBodies = Matter.Query.nearby(world, pos, 46).filter(isAlchemyBody);
-  let target = Matter.Query.point(alchemyBodies, pos).filter(isAlchemyBody).pop();
+  let target = pickBodyHit(Matter.Query.point(alchemyBodies, pos).filter(isAlchemyBody));
 
   // A fingertip-sized fallback keeps narrow objects easy to transmute on phones.
   if (!target) {
@@ -5965,7 +5990,7 @@ function getStrutLength(bodyA, bodyB) {
 
 function findStrutBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isStruttableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isStruttableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isStruttableBody));
 
   // A fingertip-sized fallback keeps narrow build parts practical on phones.
   if (!target) {
@@ -6104,7 +6129,7 @@ function isHingeableBody(b) {
 
 function findHingeBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isHingeableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isHingeableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isHingeableBody));
   if (!target) {
     let nearestDist = 46;
     candidates.forEach(b => {
@@ -6258,7 +6283,7 @@ function isWeldableBody(body) {
 
 function findWeldBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isWeldableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isWeldableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isWeldableBody));
   if (exact) return { body:exact, point:{ x:pos.x, y:pos.y } };
 
   let nearest = null;
@@ -6418,7 +6443,7 @@ function isTetherableBody(body) {
 
 function findTetherableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isTetherableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isTetherableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isTetherableBody));
   if (exact) return { body:exact, point:{ x:pos.x, y:pos.y } };
 
   let target = null;
@@ -6545,7 +6570,7 @@ function isSpringableBody(b) {
 
 function findSpringBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isSpringableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isSpringableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isSpringableBody));
   if (!target) {
     let nearestDist = 46;
     candidates.forEach(b => {
@@ -6684,7 +6709,7 @@ function isLaunchableBody(b) {
 
 function findLaunchBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isLaunchableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isLaunchableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isLaunchableBody));
   if (!target) {
     let nearestDist = 46;
     candidates.forEach(b => {
@@ -6781,7 +6806,7 @@ function isBlinkableBody(body) {
 
 function findBlinkableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isBlinkableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isBlinkableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isBlinkableBody));
   if (!target) {
     let nearestDist = 46;
     candidates.forEach(body => {
@@ -6902,7 +6927,7 @@ function isSquashableBody(body) {
 
 function findSquashableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isSquashableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isSquashableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isSquashableBody));
   if (!target) {
     let nearestDist = 46;
     candidates.forEach(body => {
@@ -7001,7 +7026,7 @@ function isFloatableBody(b) {
 
 function findFloatableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isFloatableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isFloatableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isFloatableBody));
   if (!target) {
     let nearestDist = 46;
     candidates.forEach(b => {
@@ -7103,7 +7128,7 @@ function isPivotableBody(body) {
 
 function findPivotableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isPivotableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isPivotableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isPivotableBody));
   if (exact) return { body:exact, point:{ x:pos.x, y:pos.y } };
 
   let target = null;
@@ -7206,7 +7231,7 @@ function isReversibleBody(body) {
 
 function findReversibleBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isReversibleBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isReversibleBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isReversibleBody));
   if (exact) return exact;
 
   let target = null;
@@ -7374,7 +7399,7 @@ function isBrakeableBody(body) {
 
 function findBrakeableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isBrakeableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isBrakeableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isBrakeableBody));
   if (exact) return exact;
 
   let target = null;
@@ -7459,7 +7484,7 @@ function isThrustableBody(body) {
 
 function findThrustableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isThrustableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isThrustableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isThrustableBody));
   if (exact) return exact;
 
   let target = null;
@@ -7559,7 +7584,7 @@ function findPhaseableBodyAt(pos) {
   const exactMatches = Matter.Query.point(candidates, pos).filter(isPhaseableBody);
   const phasedExact = exactMatches.find(body => phaseBodies.has(body));
   if (phasedExact) return phasedExact;
-  if (exactMatches.length) return exactMatches[exactMatches.length - 1];
+  if (exactMatches.length) return pickBodyHit(exactMatches);
 
   let target = null;
   let nearestDist = 46;
@@ -7649,7 +7674,7 @@ function findGyroableBodyAt(pos) {
   const exactMatches = Matter.Query.point(candidates, pos).filter(isGyroableBody);
   const activeExact = exactMatches.find(body => gyroBodies.has(body));
   if (activeExact) return activeExact;
-  if (exactMatches.length) return exactMatches[exactMatches.length - 1];
+  if (exactMatches.length) return pickBodyHit(exactMatches);
 
   let target = null;
   let nearestDist = 46;
@@ -7756,7 +7781,7 @@ function findChargeableBodyAt(pos) {
   const exactMatches = Matter.Query.point(candidates, pos).filter(isChargeableBody);
   const chargedExact = exactMatches.find(body => body.electricCharge);
   if (chargedExact) return chargedExact;
-  if (exactMatches.length) return exactMatches[exactMatches.length - 1];
+  if (exactMatches.length) return pickBodyHit(exactMatches);
 
   let target = null;
   let nearestDist = 46;
@@ -7866,7 +7891,7 @@ function isTwistableBody(body) {
 function findTwistableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isTwistableBody);
   const exactMatches = Matter.Query.point(candidates, pos).filter(isTwistableBody);
-  if (exactMatches.length) return exactMatches[exactMatches.length - 1];
+  if (exactMatches.length) return pickBodyHit(exactMatches);
 
   let target = null;
   let nearestDist = 46;
@@ -7946,7 +7971,7 @@ function findLiftableBodyAt(pos) {
   const exactMatches = Matter.Query.point(candidates, pos).filter(isLiftableBody);
   const liftedExact = exactMatches.find(body => liftedBodies.has(body));
   if (liftedExact) return liftedExact;
-  if (exactMatches.length) return exactMatches[exactMatches.length - 1];
+  if (exactMatches.length) return pickBodyHit(exactMatches);
 
   let target = null;
   let nearestDist = 46;
@@ -8075,7 +8100,7 @@ function findOrbitableBodyAt(pos) {
   const exactMatches = Matter.Query.point(candidates, pos).filter(isOrbitableBody);
   const orbitingExact = exactMatches.find(body => orbitingBodies.has(body));
   if (orbitingExact) return orbitingExact;
-  if (exactMatches.length) return exactMatches[exactMatches.length - 1];
+  if (exactMatches.length) return pickBodyHit(exactMatches);
 
   let target = null;
   let nearestDist = 46;
@@ -8221,7 +8246,7 @@ function isPunchableBody(body) {
 
 function findPunchableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isPunchableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isPunchableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isPunchableBody));
   if (exact) return exact;
 
   let target = null;
@@ -8486,7 +8511,7 @@ function isCurvableBody(body) {
 
 function findCurvableBodyAt(pos) {
   const curvableBodies = Matter.Query.nearby(world, pos, 46).filter(isCurvableBody);
-  let target = Matter.Query.point(curvableBodies, pos).filter(isCurvableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(curvableBodies, pos).filter(isCurvableBody));
   if (!target) {
     let nearestDist = 46;
     curvableBodies.forEach(body => {
@@ -8558,7 +8583,7 @@ function isRotatableBody(b) {
 
 function findRotatableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isRotatableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isRotatableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isRotatableBody));
 
   // A fingertip-sized fallback keeps thin blocks and dominoes easy to turn.
   if (!target) {
@@ -8656,7 +8681,7 @@ function getFusionKinematics(bodyA, bodyB, canvasWidth, canvasHeight) {
 
 function findFusionableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isFusionableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isFusionableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isFusionableBody));
 
   // A fingertip-sized fallback keeps narrow fusion subjects practical on phones.
   if (!target) {
@@ -8830,7 +8855,7 @@ function addMotorBurst(body, direction) {
 
 function toggleMotorAt(pos) {
   const motorableBodies = Matter.Query.nearby(world, pos, 46).filter(isMotorableBody);
-  let target = Matter.Query.point(motorableBodies, pos).filter(isMotorableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(motorableBodies, pos).filter(isMotorableBody));
 
   // Fingertip-sized fallback keeps small parts practical on phones.
   if (!target) {
@@ -8868,6 +8893,7 @@ function toggleMotorAt(pos) {
 }
 
 function showFlipperFeedback(message) {
+  if (isExampleDemo()) return;
   const feedback = document.getElementById('flipper-feedback');
   feedback.textContent = message;
   feedback.classList.remove('active');
@@ -8892,7 +8918,7 @@ function addFlipperBurst(body, firing) {
 function findFlipperAt(pos) {
   flippers = flippers.filter(f => Composite.get(world, f.body.id, 'body'));
   const bodies = flippers.map(f => f.body);
-  let target = Matter.Query.point(bodies, pos).pop();
+  let target = pickBodyHit(Matter.Query.point(bodies, pos));
 
   if (!target) {
     let nearestDist = 46;
@@ -8912,6 +8938,10 @@ function findFlipperAt(pos) {
 function activateFlipperAt(pos) {
   const flipper = findFlipperAt(pos);
   if (!flipper) return false;
+  return activateFlipper(flipper);
+}
+
+function activateFlipper(flipper) {
   flipper.activeFrames = FLIPPER_ACTIVE_FRAMES;
   Body.setAngularVelocity(
     flipper.body,
@@ -8979,7 +9009,7 @@ function addSwapBurst(position, color, direction) {
 
 function findSwappableBodyAt(pos) {
   const swappableBodies = Matter.Query.nearby(world, pos, 46).filter(isSwappableBody);
-  let target = Matter.Query.point(swappableBodies, pos).filter(isSwappableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(swappableBodies, pos).filter(isSwappableBody));
 
   if (!target) {
     let nearestDist = 46;
@@ -9047,7 +9077,7 @@ function isStackTargetBody(body) {
 
 function findStackBodyAt(pos, predicate) {
   const candidates = Composite.allBodies(world).filter(predicate);
-  let target = Matter.Query.point(candidates, pos).filter(predicate).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(predicate));
   if (!target) {
     let nearestDist = 46;
     candidates.forEach(body => {
@@ -9155,7 +9185,7 @@ function isMirrorableBody(body) {
 
 function findMirrorableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isMirrorableBody);
-  let target = Matter.Query.point(candidates, pos).filter(isMirrorableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(candidates, pos).filter(isMirrorableBody));
   if (!target) {
     let nearestDist = 46;
     candidates.forEach(body => {
@@ -9305,7 +9335,7 @@ function pruneWebTraps() {
 
 function findWebTrapAt(pos) {
   const bodies = webTraps.map(entry => entry.body).filter(body => Composite.get(world, body.id, 'body'));
-  let body = Matter.Query.point(bodies, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(bodies, pos));
   if (!body) {
     let nearestDist = 46;
     bodies.forEach(candidate => {
@@ -9431,7 +9461,7 @@ function createRampBody(position, direction = 1) {
 
 function findRampAt(pos) {
   ramps = ramps.filter(body => Composite.get(world, body.id, 'body'));
-  let body = Matter.Query.point(ramps, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(ramps, pos));
   if (!body) {
     let nearestDist = 50;
     ramps.forEach(candidate => {
@@ -9565,7 +9595,7 @@ function prunePinwheels() {
 function findPinwheelAt(pos) {
   prunePinwheels();
   const bodies = pinwheels.map(entry => entry.body);
-  let body = Matter.Query.point(bodies, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(bodies, pos));
   if (!body) {
     let nearestDist = 52;
     bodies.forEach(candidate => {
@@ -9693,7 +9723,7 @@ function pruneBaskets() {
 
 function findBasketAt(pos) {
   pruneBaskets();
-  let body = Matter.Query.point(baskets, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(baskets, pos));
   if (!body) {
     let nearestDist = 56;
     baskets.forEach(candidate => {
@@ -9805,7 +9835,7 @@ function pruneCannons() {
 
 function findCannonAt(pos) {
   pruneCannons();
-  let body = Matter.Query.point(cannons, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(cannons, pos));
   if (!body) {
     let nearestDist = 58;
     cannons.forEach(candidate => {
@@ -9851,6 +9881,7 @@ function fireCannon(cannon) {
     frictionAir:0.002,
     density:0.012,
     label:'cannonball',
+    collisionFilter:cannon.projectileFilter,
     render:{ type:'cannonball', color:'#ff7043', radius:CANNON_BALL_RADIUS }
   });
   ball.material = 'metal';
@@ -10028,8 +10059,8 @@ const HATCH_WIDTH = 112;
 const HATCH_HEIGHT = 14;
 const HATCH_SPEED = 0.12;
 
-function getHatchPlacement(pos, canvasWidth, canvasHeight) {
-  const halfWidth = HATCH_WIDTH / 2;
+function getHatchPlacement(pos, canvasWidth, canvasHeight, width = HATCH_WIDTH) {
+  const halfWidth = width / 2;
   const centerX = Math.max(halfWidth + 16, Math.min(canvasWidth - halfWidth - 16, pos.x));
   const direction = centerX <= canvasWidth / 2 ? 1 : -1;
   const pivotY = Math.max(24, Math.min(canvasHeight - halfWidth - 24, pos.y));
@@ -10051,7 +10082,7 @@ function getHatchStep(currentAngle, targetAngle, maxStep = HATCH_SPEED) {
 }
 
 function setHatchAngle(entry, angle) {
-  const halfWidth = HATCH_WIDTH / 2;
+  const halfWidth = (entry.width ?? HATCH_WIDTH) / 2;
   const center = {
     x:entry.pivotX + entry.direction * Math.cos(angle) * halfWidth,
     y:entry.pivotY + entry.direction * Math.sin(angle) * halfWidth
@@ -10064,13 +10095,14 @@ function setHatchAngle(entry, angle) {
 }
 
 function createHatchBody(placement) {
-  const body = Bodies.rectangle(placement.centerX, placement.pivotY, HATCH_WIDTH, HATCH_HEIGHT, {
+  const width = placement.width ?? HATCH_WIDTH;
+  const body = Bodies.rectangle(placement.centerX, placement.pivotY, width, HATCH_HEIGHT, {
     isStatic:true,
     chamfer:{ radius:3 },
     friction:0.92,
     restitution:0.08,
     label:'hatch',
-    render:{ type:'hatch', color:'#ffc857', width:HATCH_WIDTH, height:HATCH_HEIGHT, direction:placement.direction }
+    render:{ type:'hatch', color:'#ffc857', width, height:HATCH_HEIGHT, direction:placement.direction }
   });
   body.isHatch = true;
   body.hatchOpen = false;
@@ -10086,7 +10118,7 @@ function pruneHatches() {
 function findHatchAt(pos) {
   pruneHatches();
   const bodies = hatches.map(entry => entry.body);
-  let body = Matter.Query.point(bodies, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(bodies, pos));
   if (!body) {
     let nearestDist = 58;
     bodies.forEach(candidate => {
@@ -10128,6 +10160,16 @@ function toggleHatch(entry) {
   entry.body.hatchTargetAngle = entry.targetAngle;
   entry.body.hatchOpen = opening;
   addHatchBurst(entry, opening);
+  if (opening && exampleMachine?.version === 4 && isExampleDemo() && entry.body.label.startsWith('floodgate ')) {
+    const {x,y} = entry.body.position;
+    const count = exampleMachine.phone ? 85 : 840;
+    for (let i = 0; i < count; i++) {
+      const offset = (Math.random() - 0.5) * entry.width;
+      const velocity = 2.5 + Math.random() * 8;
+      particles.emit(x+offset,y+8,offset*0.013,-velocity,0.55+Math.random()*0.85,
+        i % 5 === 0 ? '#d5fff2' : i % 3 === 0 ? '#4cd2df' : '#4f94d1',1.5+Math.random()*2.3,ChaosParticles.DUST);
+    }
+  }
   if (!isExampleDemo()) showHatchFeedback(opening ? 'HATCH OPENING • DROP!' : 'HATCH CLOSING');
   playSound(opening ? 360 : 620, 0.1, 'square', 0.065);
   haptic(opening ? [8, 10, 8] : [7]);
@@ -10163,19 +10205,18 @@ function placeOrToggleHatchAt(pos) {
 
 function updateHatches(timeScale = 1) {
   if (!hatches.length) return;
-  pruneHatches();
-  hatches.forEach(entry => {
+  for (const entry of hatches) {
+    if (entry.body.angle === entry.targetAngle) continue;
     const step = getHatchStep(entry.body.angle, entry.targetAngle, HATCH_SPEED * timeScale);
     setHatchAngle(entry, step.angle);
-    if (step.direction !== 0) {
-      Composite.allBodies(world).forEach(body => {
-        if (body.isStatic || body === entry.body) return;
-        if (Math.hypot(body.position.x - entry.pivotX, body.position.y - entry.pivotY) <= HATCH_WIDTH) {
-          Matter.Sleeping.set(body, false);
-        }
-      });
+    if (!step.direction) continue;
+    const width = entry.width ?? HATCH_WIDTH;
+    for (const body of Composite.allBodies(world)) {
+      if (!body.isStatic && Math.hypot(body.position.x - entry.pivotX, body.position.y - entry.pivotY) <= width) {
+        Matter.Sleeping.set(body, false);
+      }
     }
-  });
+  }
 }
 
 const PISTON_WIDTH = 28;
@@ -10240,7 +10281,7 @@ function prunePistons() {
 function findPistonAt(pos) {
   prunePistons();
   const bodies = pistons.map(entry => entry.body);
-  let body = Matter.Query.point(bodies, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(bodies, pos));
   if (!body) {
     let nearestDist = 58;
     bodies.forEach(candidate => {
@@ -10255,6 +10296,7 @@ function findPistonAt(pos) {
 }
 
 function showPistonFeedback(message) {
+  if (isExampleDemo()) return;
   const feedback = document.getElementById('piston-feedback');
   feedback.textContent = message;
   feedback.classList.remove('active');
@@ -10373,7 +10415,7 @@ function isParachutableBody(body) {
 
 function findParachutableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isParachutableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isParachutableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isParachutableBody));
   if (exact) return exact;
 
   let target = null;
@@ -10504,7 +10546,7 @@ function pruneSaws() {
 function findSawAt(pos) {
   pruneSaws();
   const bodies = saws.map(entry => entry.body);
-  let body = Matter.Query.point(bodies, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(bodies, pos));
   if (!body) {
     let nearestDist = 58;
     bodies.forEach(candidate => {
@@ -10737,7 +10779,7 @@ function pruneFunnels() {
 function findFunnelAt(pos) {
   pruneFunnels();
   const bodies = funnels.flatMap(entry => entry.bodies);
-  const body = Matter.Query.point(bodies, pos).pop();
+  const body = pickBodyHit(Matter.Query.point(bodies, pos));
   if (body) return funnels.find(entry => entry.bodies.includes(body)) || null;
 
   let nearest = null;
@@ -10874,7 +10916,7 @@ function pruneCatapults() {
 
 function findCatapultAt(pos) {
   pruneCatapults();
-  let body = Matter.Query.point(catapults.map(entry => entry.body), pos).pop();
+  let body = pickBodyHit(Matter.Query.point(catapults.map(entry => entry.body), pos));
   if (!body) {
     let nearestDist = 62;
     catapults.forEach(entry => {
@@ -10892,6 +10934,7 @@ function findCatapultAt(pos) {
 }
 
 function showCatapultFeedback(message, color = '#ff9f43') {
+  if (isExampleDemo()) return;
   const feedback = document.getElementById('catapult-feedback');
   feedback.textContent = message;
   feedback.style.color = color;
@@ -10939,6 +10982,7 @@ function fireCatapult(entry) {
     Body.setAngularVelocity(body, body.angularVelocity + entry.direction * 0.16);
   });
   entry.firedAt = now;
+  delete entry.firedAtPhysicsMs;
   entry.body.catapultFiredAt = now;
   addCatapultBurst(entry, payloads.length);
   showCatapultFeedback(payloads.length ? `CATAPULT LAUNCHED ${payloads.length}` : 'CATAPULT FIRED • LOAD THE CUP');
@@ -10969,7 +11013,9 @@ function updateCatapults(timestamp) {
   if (!catapults.length) return;
   pruneCatapults();
   catapults.forEach(entry => {
-    const progress = entry.firedAt ? Math.min((timestamp - entry.firedAt) / CATAPULT_CYCLE_MS, 1) : 0;
+    const elapsed = entry.firedAtPhysicsMs === undefined ? timestamp - entry.firedAt :
+      engine.timing.timestamp - entry.firedAtPhysicsMs;
+    const progress = entry.firedAt ? Math.min(elapsed / CATAPULT_CYCLE_MS,1) : 0;
     const pose = getCatapultPose(entry.pivot, entry.direction, progress);
     Body.setPosition(entry.body, pose.center, true);
     Body.setAngle(entry.body, pose.angle, true);
@@ -11044,7 +11090,7 @@ function prunePresses() {
 
 function findPressAt(pos) {
   prunePresses();
-  const body = Matter.Query.point(presses.flatMap(entry => entry.bodies), pos).pop();
+  const body = pickBodyHit(Matter.Query.point(presses.flatMap(entry => entry.bodies), pos));
   if (body) return presses.find(entry => entry.bodies.includes(body)) || null;
 
   let nearest = null;
@@ -11198,7 +11244,7 @@ function isZiplineableBody(body) {
 
 function findZiplineableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isZiplineableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isZiplineableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isZiplineableBody));
   if (exact) return exact;
 
   let target = null;
@@ -11214,6 +11260,7 @@ function findZiplineableBodyAt(pos) {
 }
 
 function showZiplineFeedback(message, color = '#4de3ff') {
+  if (isExampleDemo()) return;
   const feedback = document.getElementById('zipline-feedback');
   feedback.textContent = message;
   feedback.style.color = color;
@@ -11269,9 +11316,11 @@ function ziplineBodyAt(pos) {
     return 'selected';
   }
 
-  const body = ziplineSelection;
+  return mountZipline(ziplineSelection,getZiplineEndpoint(pos,canvas.width,canvas.height));
+}
+
+function mountZipline(body,end) {
   const start = { x:body.position.x, y:body.position.y };
-  const end = getZiplineEndpoint(pos, canvas.width, canvas.height);
   const geometry = getZiplineGeometry(start, end);
   if (geometry.length < ZIPLINE_MIN_LENGTH) {
     showZiplineFeedback('ZIPLINE: DESTINATION TOO CLOSE', '#ffc857');
@@ -11366,7 +11415,7 @@ function isSiphonableBody(body) {
 
 function findSiphonableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isSiphonableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isSiphonableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isSiphonableBody));
   if (exact) return exact;
 
   let target = null;
@@ -11493,7 +11542,7 @@ function isGearboxableBody(body) {
 
 function findGearboxableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isGearboxableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isGearboxableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isGearboxableBody));
   if (exact) return exact;
 
   let target = null;
@@ -11702,7 +11751,7 @@ function isRailableBody(body) {
 
 function findRailableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isRailableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isRailableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isRailableBody));
   if (exact) return exact;
 
   let target = null;
@@ -11869,7 +11918,7 @@ function isWinchableBody(body) {
 
 function findWinchableBodyAt(pos) {
   const candidates = Matter.Query.nearby(world, pos, 46).filter(isWinchableBody);
-  const exact = Matter.Query.point(candidates, pos).filter(isWinchableBody).pop();
+  const exact = pickBodyHit(Matter.Query.point(candidates, pos).filter(isWinchableBody));
   if (exact) return exact;
 
   let target = null;
@@ -12097,28 +12146,27 @@ function getPointToTripwire(point, start, end) {
   };
 }
 
-function getTripwireCrossing(previous, current, start, end) {
-  const geometry = getTripwireGeometry(start, end);
-  const previousMetric = getPointToTripwire(previous, start, end);
-  const currentMetric = getPointToTripwire(current, start, end);
-  const denominator = previousMetric.signedDistance - currentMetric.signedDistance;
-  if (Math.abs(denominator) < 0.000001) {
-    return { crossed:false, progress:currentMetric.progress, point:currentMetric.closest };
+function getTripwireCrossing(previous, current, start, end, geometry = getTripwireGeometry(start, end), sample) {
+  const {tangent, normal, length} = geometry;
+  const prevDistance = (previous.x - start.x) * normal.x + (previous.y - start.y) * normal.y;
+  const distance = (current.x - start.x) * normal.x + (current.y - start.y) * normal.y;
+  const denominator = prevDistance - distance;
+  const travel = prevDistance / denominator;
+  if (Math.abs(denominator) < 0.000001 || travel < 0 || travel > 1) {
+    if (sample) return false;
+    const metric = getPointToTripwire(current, start, end);
+    return {crossed:false, progress:metric.progress, point:metric.closest};
   }
-  const travelProgress = previousMetric.signedDistance / denominator;
-  if (travelProgress < 0 || travelProgress > 1) {
-    return { crossed:false, progress:currentMetric.progress, point:currentMetric.closest };
+  const x = previous.x + (current.x - previous.x) * travel;
+  const y = previous.y + (current.y - previous.y) * travel;
+  const along = (x - start.x) * tangent.x + (y - start.y) * tangent.y;
+  const crossed = along >= 0 && along <= length;
+  if (!sample) return {crossed, progress:length ? along / length : 0, point:{x,y}};
+  if (crossed) {
+    sample.x = x;
+    sample.y = y;
   }
-  const point = {
-    x:previous.x + (current.x - previous.x) * travelProgress,
-    y:previous.y + (current.y - previous.y) * travelProgress
-  };
-  const along = (point.x - start.x) * geometry.tangent.x + (point.y - start.y) * geometry.tangent.y;
-  return {
-    crossed:along >= 0 && along <= geometry.length,
-    progress:geometry.length ? along / geometry.length : 0,
-    point
-  };
+  return crossed;
 }
 
 function getTripwireKickVelocity(velocity, geometry, direction, speed = TRIPWIRE_KICK_SPEED) {
@@ -12257,9 +12305,10 @@ function placeOrReverseTripwireAt(pos) {
 
 const FIREWORK_COLORS = ['#ffc766','#ff85d9','#e5dcff','#9abaff','#75f2ed'];
 
-function loadFireworkVolley(x,y) {
-  return FIREWORK_COLORS.map((color,index) => {
-    const spread = index - 2;
+function loadFireworkVolley(x,y,count = FIREWORK_COLORS.length) {
+  return Array.from({length:count}, (_,index) => {
+    const color = FIREWORK_COLORS[index % FIREWORK_COLORS.length];
+    const spread = index - (count - 1) / 2;
     const rocket = createRocket(x + spread * 30,y,'firework');
     Body.setRenderColor(rocket,color);
     rocket.fireworkFlight = true;
@@ -12270,18 +12319,33 @@ function loadFireworkVolley(x,y) {
   });
 }
 
+function isRocketBurning(body) {
+  return !body.fireworkFlight || body.fireworkFuseMs !== undefined &&
+    (body.fireworkIgnitionMs === undefined || body.fireworkIgnitionMs <= engine.timing.timestamp);
+}
+
 function launchFireworkVolley(output) {
+  const rackSize = output.rackSize ?? FIREWORK_COLORS.length;
   for (let i = 0; i < output.shots.length; i++) {
     const rocket = output.shots[i];
     if (Composite.get(world,rocket.id,'body') !== rocket) continue;
-    rocket.fireworkFuseMs = engine.timing.timestamp + 570 + Math.abs(i - 2) * 145;
+    const rack = Math.floor(i / rackSize);
+    const spread = i % rackSize - (rackSize - 1) / 2;
+    const now = engine.timing.timestamp;
+    if (output.spacing) {
+      rocket.fireworkIgnitionMs = now + output.waveHold + rack * output.spacing + Math.abs(spread) * 85;
+      rocket.fireworkFuseMs = rocket.fireworkIgnitionMs + 820 + Math.abs(spread) * 50;
+    } else {
+      rocket.fireworkFuseMs = now + 570 + Math.abs(spread) * 145 + rack * 230;
+    }
     Matter.Sleeping.set(rocket,false);
   }
 }
 
 function burstFirework(rocket) {
   const {x,y} = rocket.position;
-  for (let i = 0; i < 124; i++) {
+  const count = exampleMachine?.phone ? 72 : exampleMachine?.wide ? 620 : 124;
+  for (let i = 0; i < count; i++) {
     const angle = i * 2.399963229728653;
     const speed = (i < 72 ? 5.6 : 3.1) + (i % 9) * 0.19;
     particles.emit(x,y,Math.cos(angle)*speed,Math.sin(angle)*speed,1.1 + (i%7)*0.09,
@@ -12315,30 +12379,40 @@ function activateTripwireOutput(output) {
   }
 }
 
+const tripwireSample = {x:0,y:0};
+
 function updateTripwires() {
   if (!tripwires.length) return;
-  const dynamicBodies = Composite.allBodies(world).filter(body =>
-    !body.isStatic && body.label !== 'wall' && !body.isTarget
-  );
+  const bodies = Composite.allBodies(world);
   const liveBodies = Composite.bodySet(world);
-  tripwires.forEach(entry => {
-    if (entry.fired) return;
+  const bodyCount = bodies.length;
+  for (const entry of tripwires) {
+    if (entry.fired) continue;
     entry.cooldowns.forEach((frames, bodyId) => {
       if (frames <= 1) entry.cooldowns.delete(bodyId);
       else entry.cooldowns.set(bodyId, frames - 1);
     });
-    dynamicBodies.forEach(body => {
-      if (entry.cooldowns.has(body.id) || body.isSensor || !liveBodies.has(body)) return;
+    for (let i = 0; i < bodyCount; i++) {
+      const body = bodies[i];
+      if (!body || body.isStatic || body.isTarget || body.isSensor ||
+          entry.cooldowns.has(body.id) || !liveBodies.has(body)) continue;
+      const cargo = entry.output?.cargo;
+      if (cargo && (typeof cargo === 'string' ? body.label !== cargo : !cargo.includes(body.label))) continue;
+      if (entry.source && body !== entry.source &&
+          (!entry.source.isCannon || body.firedByCannonId !== entry.source.id)) continue;
       const previous = body.positionPrev || body.position;
-      const contact = getTripwireCrossing(previous, body.position, entry.start, entry.end);
-      if (!contact.crossed) return;
+      if (!getTripwireCrossing(previous, body.position, entry.start, entry.end, entry.geometry, tripwireSample)) continue;
       if (entry.output) {
-        if (entry.fired) return;
+        if (entry.arrivals) {
+          if (entry.direction * body.velocity.y <= 0) continue;
+          entry.arrivals.add(body);
+          if (entry.arrivals.size < entry.output.quorum) continue;
+        }
         entry.fired = true;
         activateTripwireOutput(entry.output);
-        addTripwireBurst(contact.point, null);
+        addTripwireBurst(tripwireSample, null);
         if (!isExampleDemo()) showTripwireFeedback('TRIPWIRE FIRED • ' + entry.output.kind.toUpperCase());
-        return;
+        break;
       }
       const velocity = getTripwireKickVelocity(body.velocity, entry.geometry, entry.direction);
       Body.setVelocity(body, velocity);
@@ -12349,12 +12423,12 @@ function updateTripwires() {
         x:entry.geometry.normal.x * entry.direction,
         y:entry.geometry.normal.y * entry.direction
       };
-      addTripwireBurst(contact.point, kick);
+      addTripwireBurst(tripwireSample, kick);
       if (!isExampleDemo()) showTripwireFeedback(`TRIPWIRE FIRED • ${getTripwireDirectionName(entry)}`);
       playSound(900 + Math.random() * 160, 0.08, 'sawtooth', 0.06);
       haptic([8, 5, 10]);
-    });
-  });
+    }
+  }
 }
 
 const SYRUP_RADIUS = 74;
@@ -12462,7 +12536,7 @@ function latchAt(pos) {
   const candidates = Composite.allBodies(world).filter(body => latchArmed.has(body) || linked.has(body) ||
     (isLatchSolid(body) && !body.isStatic));
   const exact = Matter.Query.point(candidates, pos).filter(body => candidates.includes(body));
-  let target = exact.find(body => latchArmed.has(body) || linked.has(body)) || exact.pop();
+  let target = exact.find(body => latchArmed.has(body) || linked.has(body)) || pickBodyHit(exact);
   if (!target) {
     let nearest = 46;
     candidates.forEach(body => {
@@ -12860,7 +12934,7 @@ function toggleHopperAt(pos) {
   const candidates = Composite.allBodies(world).filter(body => hopperBodies.has(body) ||
     (isGyroableBody(body) && !body.isSensor));
   const exact = Matter.Query.point(candidates, pos).filter(body => candidates.includes(body));
-  let body = exact.find(part => hopperBodies.has(part)) || exact.pop();
+  let body = exact.find(part => hopperBodies.has(part)) || pickBodyHit(exact);
   if (!body) {
     let nearest = 46;
     candidates.forEach(part => {
@@ -12959,6 +13033,7 @@ function resetCamFeedback() {
 }
 
 function showCamFeedback(message) {
+  if (isExampleDemo()) return;
   const feedback = document.getElementById('cam-feedback');
   feedback.textContent = message;
   feedback.classList.add('active');
@@ -12984,7 +13059,7 @@ function pruneCams() {
 
 function placeOrToggleCamAt(pos) {
   pruneCams();
-  let body = Matter.Query.point(cams, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(cams, pos));
   // The stationary axle remains a reliable touch target throughout the cycle.
   if (!body) body = cams.find(cam => Math.hypot(cam.camAnchor.x - pos.x, cam.camAnchor.y - pos.y) <= 28);
   if (body) {
@@ -13076,7 +13151,7 @@ function toggleKeelAt(pos) {
   const candidates = Composite.allBodies(world).filter(body => keelBodies.has(body) ||
     (isGyroableBody(body) && !body.isSensor));
   const exact = Matter.Query.point(candidates, pos).filter(body => candidates.includes(body));
-  let target = exact.find(body => keelBodies.has(body)) || exact.pop();
+  let target = exact.find(body => keelBodies.has(body)) || pickBodyHit(exact);
   if (!target) {
     let nearest = 46;
     candidates.forEach(body => {
@@ -13689,7 +13764,7 @@ function getRatchetStep(angle, stopAngle, angularVelocity, direction) {
 function findRatchetBodyAt(pos) {
   const candidates = Composite.allBodies(world).filter(body => isGyroableBody(body) || ratchetBodies.has(body));
   const exact = Matter.Query.point(candidates, pos);
-  if (exact.length) return exact[exact.length - 1];
+  if (exact.length) return pickBodyHit(exact);
   let target = null;
   let nearestDistance = 46;
   candidates.forEach(body => {
@@ -13833,7 +13908,7 @@ function pruneSieves() {
 
 function findSieveAt(pos) {
   pruneSieves();
-  const body = Matter.Query.point(sieves.flatMap(entry => entry.bodies), pos).pop();
+  const body = pickBodyHit(Matter.Query.point(sieves.flatMap(entry => entry.bodies), pos));
   if (body) return sieves.find(entry => entry.bodies.includes(body)) || null;
 
   let nearest = null;
@@ -13950,7 +14025,7 @@ function pruneElevators() {
 function findElevatorAt(pos) {
   pruneElevators();
   const bodies = elevators.map(entry => entry.body);
-  let body = Matter.Query.point(bodies, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(bodies, pos));
   if (!body) {
     let nearestDist = 58;
     bodies.forEach(candidate => {
@@ -13965,6 +14040,7 @@ function findElevatorAt(pos) {
 }
 
 function showElevatorFeedback(message) {
+  if (isExampleDemo()) return;
   const feedback = document.getElementById('elevator-feedback');
   feedback.textContent = message;
   feedback.classList.remove('active');
@@ -14104,7 +14180,7 @@ function pruneRecyclers() {
 function findRecyclerAt(pos) {
   pruneRecyclers();
   const bodies = recyclers.map(entry => entry.body);
-  let body = Matter.Query.point(bodies, pos).pop();
+  let body = pickBodyHit(Matter.Query.point(bodies, pos));
   if (!body) {
     let nearestDist = 58;
     bodies.forEach(candidate => {
@@ -14281,7 +14357,7 @@ function addRelayBurst(position, color, velocity) {
 
 function findRelayableBodyAt(pos) {
   const relayableBodies = Matter.Query.nearby(world, pos, 46).filter(isRelayableBody);
-  let target = Matter.Query.point(relayableBodies, pos).filter(isRelayableBody).pop();
+  let target = pickBodyHit(Matter.Query.point(relayableBodies, pos).filter(isRelayableBody));
 
   if (!target) {
     let nearestDist = 46;
@@ -15015,30 +15091,29 @@ function onDown(e) {
 
   // GRAB tool — pick up and throw objects
   if (currentTool === 'grab') {
-    const allGrab = Composite.allBodies(world);
-    for (const b of allGrab) {
-      if (b.isStatic) continue;
-      const dx = pos.x - b.position.x;
-      const dy = pos.y - b.position.y;
-      const r = (b.render?.radius || b.render?.size || 20) * 1.4;
-      if (Math.sqrt(dx*dx + dy*dy) < r) {
-        grabActive = true;
-        grabBody = b;
-        grabOffsetX = dx;
-        grabOffsetY = dy;
-        grabHistory = [{ x: pos.x, y: pos.y, t: Date.now() }];
-        Body.setVelocity(b, { x: 0, y: 0 });
-        Body.setAngularVelocity(b, 0);
-        if (isExampleDemo()) {
-          markExampleEdited();
-          const pointer = getPointerPos(e);
-          grabOffsetX = pointer.x - b.position.x;
-          grabOffsetY = pointer.y - b.position.y;
-          grabHistory[0] = { x:pointer.x, y:pointer.y, t:Date.now() };
-        }
-        playSound(600, 0.08, 'sine', 0.06);
+    let picked = null;
+    for (const body of Composite.allBodies(world)) {
+      if (body.isStatic) continue;
+      const radius = (body.render?.radius || body.render?.size || 20) * 1.4;
+      if (Math.hypot(pos.x-body.position.x,pos.y-body.position.y) >= radius) continue;
+      if (!body.isSensor) {
+        picked = body;
         break;
       }
+      picked ??= body;
+    }
+    if (picked) {
+      grabActive = true;
+      grabBody = picked;
+      Body.setVelocity(picked, { x: 0, y: 0 });
+      Body.setAngularVelocity(picked, 0);
+      const editing = isExampleDemo();
+      if (editing) markExampleEdited();
+      const pointer = editing ? getPointerPos(e) : pos;
+      grabOffsetX = pointer.x - picked.position.x;
+      grabOffsetY = pointer.y - picked.position.y;
+      grabHistory = [{ x:pointer.x, y:pointer.y, t:Date.now() }];
+      playSound(600, 0.08, 'sine', 0.06);
     }
     pointerDown = false;
     return;
@@ -15413,15 +15488,21 @@ function handleSpecialContact(pair) {
 Events.on(engine, 'collisionStart', (e) => {
   if (exampleMachine) ChaosRubeMachines.contacts(exampleMachine, e.pairs);
   const crowded = world.bodies.length >= Matter.CROWD_SIZE;
+  const demo = exampleMachine?.version === 4 && isExampleDemo();
+  const phone = demo && exampleMachine.phone;
   const hasSpecialContacts = specialContacts.size > 0;
-  let sparkBudget = crowded ? 128 : Infinity;
-  let dustBudget = crowded ? 32 : Infinity;
-  let comboBudget = crowded ? 4 : Infinity;
+  let sparkBudget = demo ? (phone ? 17 : 90) : crowded ? 128 : Infinity;
+  let dustBudget = demo ? (phone ? 5 : 16) : crowded ? 32 : Infinity;
+  let comboBudget = demo ? 1 : crowded ? 4 : Infinity;
   let hadImpact = false;
   let materialVoices = 0;
   let impactBursts = 0;
   for (let i = 0; i < e.pairs.length; i++) {
     const pair = e.pairs[i];
+    if (exampleMachine?.version === 4) {
+      handleExampleContact(pair.bodyA.parent, pair.bodyB.parent);
+      handleExampleContact(pair.bodyB.parent, pair.bodyA.parent);
+    }
     if (hasSpecialContacts && (specialContacts.has(pair.bodyA) || specialContacts.has(pair.bodyB)) &&
         !handleSpecialContact(pair)) continue;
 
@@ -15467,7 +15548,7 @@ Events.on(engine, 'collisionStart', (e) => {
         const speed = 1 + Math.random() * 3;
         particles.emit(
           px, py, Math.cos(angle)*speed, Math.sin(angle)*speed,
-          0.2 + Math.random()*0.3, '#00ff41', 1 + Math.random()*2
+          0.2 + Math.random()*0.3, demo ? ChaosRubeMachines.sparkColor(exampleMachine.id, i) : '#00ff41', 1 + Math.random()*2
         );
       }
       // Block shattering on hard impact
@@ -15477,7 +15558,7 @@ Events.on(engine, 'collisionStart', (e) => {
       }
 
       // Material-based impact sounds
-      if (relVel > 3 && materialVoices < (crowded ? 6 : 16)) {
+      if (relVel > 3 && materialVoices < (demo ? 2 : crowded ? 6 : 16)) {
         materialVoices++;
         const matA = pair.bodyA.material || 'default';
         const matB = pair.bodyB.material || 'default';
@@ -15499,9 +15580,10 @@ Events.on(engine, 'collisionStart', (e) => {
 
       // 🎉 CONFETTI BURST on hard impacts!
       if (relVel > 8 && impactBursts < (crowded ? 4 : 32)) {
+        if (demo && impactBursts >= (phone ? 1 : 2)) continue;
         impactBursts++;
         hapticThrottled(impactHaptic);
-        const confettiCount = Math.min(Math.floor(relVel * 2), 30);
+        const confettiCount = Math.min(Math.floor(relVel * 2), demo ? 12 : 30);
         for (let c = 0; c < confettiCount; c++) {
           const angle = Math.random() * Math.PI * 2;
           const speed = 2 + Math.random() * 6;
@@ -15584,6 +15666,22 @@ function drawBody(b, slot = -1, timestamp = 0) {
   switch(type) {
     case 'example-fixture': {
       const x = -r.width / 2, y = -r.height / 2;
+      if (b.isSensor) {
+        ctx.fillStyle = '#a5b5e312';
+        ctx.fillRect(x,y,r.width,r.height);
+        ctx.strokeStyle = '#bdd2f16b';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(x,y,r.width,r.height);
+        ctx.fillStyle = '#d8e7ffb5';
+        ctx.fillRect(x,y,5,3);
+        ctx.fillRect(-x-5,y,5,3);
+        break;
+      }
+      if (r.tile) {
+        ctx.fillStyle = r.fill;
+        ctx.fillRect(x,y,r.width,r.height);
+        break;
+      }
       ctx.fillStyle = '#0b101a';
       ctx.fillRect(x,y,r.width,r.height);
       ctx.fillStyle = r.fill;
@@ -16045,6 +16143,22 @@ function drawBody(b, slot = -1, timestamp = 0) {
     case 'pinwheel': {
       const size = r.size || PINWHEEL_ARM_LENGTH;
       const armWidth = PINWHEEL_ARM_WIDTH;
+      if (r.wheelTint) {
+        ctx.fillStyle = r.wheelGlass;
+        ctx.strokeStyle = r.wheelTint;
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        ctx.roundRect(-size/2,-armWidth/2,size,armWidth,armWidth/2);
+        ctx.roundRect(-armWidth/2,-size/2,armWidth,size,armWidth/2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#11132a';
+        ctx.beginPath();
+        ctx.arc(0,0,6,0,Math.PI*2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
       const pulse = 0.75 + Math.sin(performance.now() / 150 + b.id) * 0.18;
       ctx.shadowColor = '#7dff7a';
       ctx.shadowBlur = 14;
@@ -20375,7 +20489,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
       burstFirework(r);
       return false;
     }
-    if (!r.isSleeping && (!r.fireworkFlight || r.fireworkFuseMs !== undefined)) {
+    if (!r.isSleeping && isRocketBurning(r)) {
       const thrust = r.fireworkFlight ? 0.00119 : 0.002;
       const heading = r.fireworkHeading ?? r.angle;
       Body.applyForceXY(r,r.position,Math.sin(heading) * thrust,-Math.cos(heading) * thrust);
@@ -20396,7 +20510,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
   }
 
   // Portal teleportation
-  if (portals.length === 2) {
+  if (portals.length >= 2) {
     // Decay cooldowns
     if (wallTick && !paused) portalCooldowns.forEach((val, key) => {
       if (val <= 0) portalCooldowns.delete(key);
@@ -20406,10 +20520,13 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
     const allPortalBodies = Composite.allBodies(world);
     allPortalBodies.forEach(b => {
       if (b.isStatic) return;
-      if (portalCooldowns.has(b.id)) return;
-      for (let pi = 0; pi < 2; pi++) {
+      const cooling = portalCooldowns.has(b.id);
+      if (cooling && portals.length === 2) return;
+      for (let pi = 0; pi < portals.length; pi++) {
         const portal = portals[pi];
         const other = portals[portal.partner];
+        if (!other || portal.disabled || other.disabled || portal.name && b.label !== 'launch star') continue;
+        if (cooling && (b.lastPortalExit === portal || b.lastPortalExit === other)) continue;
         const dx = b.position.x - portal.x;
         const dy = b.position.y - portal.y;
         const dist = Math.sqrt(dx*dx + dy*dy);
@@ -20420,9 +20537,11 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
           const speed = Math.sqrt(b.velocity.x*b.velocity.x + b.velocity.y*b.velocity.y);
           Body.setVelocity(b, { x: b.velocity.x * 1.1, y: b.velocity.y * 1.1 });
           if (exampleMachine) b.lastPortalExit = other;
+          if (other.name) b.examplePortals?.add(other);
           portalCooldowns.set(b.id, 30); // cooldown to prevent ping-pong
           // Teleport particles at exit
-          for (let i = 0; i < 10; i++) {
+          const sparks = other.name ? (exampleMachine?.phone ? 3 : 6) : 10;
+          for (let i = 0; i < sparks; i++) {
             const angle = Math.random() * Math.PI * 2;
             const spd = 1 + Math.random() * 3;
             particles.emit(
@@ -20585,13 +20704,14 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
 
   // Conveyor belt physics
   for (const conv of conveyors) {
+    if (conv.conveyorStrength === 0) continue;
     const { min, max } = conv.bounds;
     const candidates = Matter.Query.region(world, min.x - 10, min.y - 4, max.x + 10, max.y + 8);
     for (const b of candidates) {
-      if (b.isStatic) continue;
+      if (b.isStatic || conv.conveyorCargo && b.label !== conv.conveyorCargo) continue;
       const bottom = b.bounds.max.y, center = b.position.x;
       if (bottom >= min.y - 4 && bottom <= max.y + 8 && center >= min.x - 10 && center <= max.x + 10) {
-        Body.applyForceXY(b, b.position, conv.conveyorDir * 0.0008, 0);
+        Body.applyForceXY(b,b.position,conv.conveyorDir * 0.0008 * (conv.conveyorStrength ?? 1),0);
       }
     }
   }
@@ -20628,7 +20748,7 @@ function tickSandbox(timestamp, elapsed, timeScale, wallTick) {
     const { x, y } = mag.body.position;
     const candidates = Matter.Query.region(world, x - 150, y - 150, x + 150, y + 150);
     for (const b of candidates) {
-      if (b.isStatic) continue;
+      if (b.isStatic || mag.cargo && b.label !== mag.cargo) continue;
       const dx = x - b.position.x, dy = y - b.position.y;
       const distanceSquared = dx * dx + dy * dy;
       if (distanceSquared > 100 && distanceSquared < 22500) {
@@ -20930,13 +21050,22 @@ function loop(timestamp) {
   lastTime = timestamp;
   // Wall-time effects keep their 60 Hz cadence. Slow motion solves every
   // animation frame, including frames between the fixed wall-time ticks.
-  gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 2 - 1);
-  const wallTick = gameAccumulator + 0.000001 >= Matter.STEP_MS;
-  if (wallTick) gameAccumulator -= Matter.STEP_MS;
   const slow = !paused && (timeWarpActive || sloMoActive);
-  if (wallTick || (slow && elapsed > 0)) {
-    tickSandbox(timestamp, slow ? elapsed : Matter.STEP_MS, slow ? 0.2 : 1, wallTick);
-    if (wallTick && !paused) updateMotionTrails(Composite.allBodies(world));
+  if (exampleMachine?.version === 4 && isExampleDemo() && !slow && !paused) {
+    gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 3);
+    while (gameAccumulator + 0.000001 >= Matter.STEP_MS) {
+      gameAccumulator -= Matter.STEP_MS;
+      tickSandbox(timestamp - gameAccumulator, Matter.STEP_MS, 1, true);
+      updateMotionTrails(Composite.allBodies(world));
+    }
+  } else {
+    gameAccumulator = Math.min(gameAccumulator + elapsed, Matter.STEP_MS * 2 - 1);
+    const wallTick = gameAccumulator + 0.000001 >= Matter.STEP_MS;
+    if (wallTick) gameAccumulator -= Matter.STEP_MS;
+    if (wallTick || (slow && elapsed > 0)) {
+      tickSandbox(timestamp, slow ? elapsed : Matter.STEP_MS, slow ? 0.2 : 1, wallTick);
+      if (wallTick && !paused) updateMotionTrails(Composite.allBodies(world));
+    }
   }
 
   const allBodies = Composite.allBodies(world);
@@ -21122,6 +21251,7 @@ function loop(timestamp) {
 
   // Portal rendering
   portals.forEach((portal, idx) => {
+    if (portal.disabled) return;
     const time = timestamp;
     const r = portal.radius;
 
@@ -21166,7 +21296,7 @@ function loop(timestamp) {
     ctx.fill();
 
     // Label
-    const label = portals.length === 2 ? (idx === 0 ? 'A' : 'B') : '?';
+    const label = portal.name || (portals.length === 2 ? (idx === 0 ? 'A' : 'B') : '?');
     ctx.fillStyle = portal.color;
     ctx.font = '18px VT323';
     ctx.textAlign = 'center';
@@ -21174,12 +21304,13 @@ function loop(timestamp) {
     ctx.textAlign = 'left';
 
     // Connection line between linked portals
-    if (portals.length === 2 && idx === 0) {
+    const partner = portals[portal.partner];
+    if (partner && !partner.disabled && idx < portal.partner) {
       ctx.beginPath();
       ctx.setLineDash([4, 8]);
-      ctx.moveTo(portals[0].x, portals[0].y);
-      ctx.lineTo(portals[1].x, portals[1].y);
-      ctx.strokeStyle = '#cc00ff33';
+      ctx.moveTo(portal.x,portal.y);
+      ctx.lineTo(partner.x,partner.y);
+      ctx.strokeStyle = portal.color + '33';
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.setLineDash([]);
@@ -21505,6 +21636,10 @@ function loop(timestamp) {
     worldRenderer.drawPool(particles, birthGain);
   }
   window.__chaosRenderStats.particles = particles.length;
+  if (exampleTelemetry) {
+    exampleTelemetry.particlePeak = Math.max(exampleTelemetry.particlePeak, particles.length);
+    exampleTelemetry.trailPeak = Math.max(exampleTelemetry.trailPeak, trails.length);
+  }
   // Chromatic aberration (RGB split) on big impacts
   if (chromaticAberration > 0.5 && canvas.width > 0 && canvas.height > 0) {
     if (allBodies.length < Matter.CROWD_SIZE) {
@@ -21985,6 +22120,21 @@ setInterval(() => { if (lessonState.active && !paused && !document.getElementByI
 
 window.ChaosEngine = {
   getExampleProgress() { return globalThis.ChaosRubeMachines?.progress(exampleMachine) ?? null; },
+  getExampleInspection(label) {
+    if (exampleMachine?.version !== 4) return null;
+    const body = Composite.allBodies(world).find(part => part.label === label);
+    const portal = portals.find(part => part.name === label && !part.disabled);
+    const point = body?.position ?? portal;
+    return {
+      part:point ? {x:point.x,y:point.y} : null,
+      reached:ChaosRubeMachines.witnesses(exampleMachine)
+    };
+  },
+  getExampleTelemetry() {
+    if (!exampleTelemetry) return null;
+    const {assembly, particlePeak, trailPeak} = exampleTelemetry;
+    return {...assembly, bodyTypes:{...assembly.bodyTypes}, cargo:{...assembly.cargo}, bounds:{...assembly.bounds}, signals:{...assembly.signals}, receivers:{...assembly.receivers}, particlePeak, trailPeak};
+  },
 
   // Load a lesson configuration
   loadLesson(config) {
@@ -22302,24 +22452,156 @@ function buildWreckDeck() {
   spawnToolAt('ice', width * 0.38, baseY - 30);
 }
 
+// Authored limit switches use Rapier contact starts. The ledger only observes
+// their receipts. Each receiver accepts one physical source or a quorum of
+// distinct payloads, and operates the same actuator as a sandbox tap.
+function handleExampleContact(receiver, cargo) {
+  if (cargo.isStatic) return;
+  const observation = receiver.exampleContactCounts?.get(cargo.label);
+  if (observation && observation.seen.size < observation.minimum) observation.seen.add(cargo);
+  const contact = receiver.exampleSwitch;
+  if (!contact || contact.fired) return;
+  const {source, output} = contact;
+  const matches = typeof source === 'string' ? cargo.label === source :
+    Array.isArray(source) ? source.includes(cargo.label) : source.isCannon ? cargo.firedByCannonId === source.id : cargo === source;
+  if (!matches || output.ascending && cargo.velocity.y >= 0 || output.via && !cargo.examplePortals?.has(output.via)) return;
+  const wasSeen = contact.seen.has(cargo);
+  contact.seen.add(cargo);
+  if (output.minimumEach) {
+    const count = (contact.byLabel.get(cargo.label) ?? 0) + (wasSeen ? 0 : 1);
+    contact.byLabel.set(cargo.label,count);
+    for (const label of source) if ((contact.byLabel.get(label) ?? 0) < output.minimumEach) return;
+  }
+  if (contact.seen.size < contact.minimum) return;
+  const {kind,body,tool,twin} = output;
+  const target = tool?.body ?? body;
+  if (target && Composite.get(world,target.id,'body') !== target) return;
+  contact.fired = true;
+  const liveTwin = twin && Composite.get(world,(twin.body ?? twin).id,'body') === (twin.body ?? twin);
+  switch (kind) {
+    case 'piston':
+      togglePiston(tool);
+      if (liveTwin) togglePiston(twin);
+      break;
+    case 'elevator': toggleElevator(tool); break;
+    case 'catapult':
+      fireCatapult(tool);
+      tool.firedAtPhysicsMs = engine.timing.timestamp;
+      break;
+    case 'flipper':
+      activateFlipper(tool);
+      if (liveTwin) activateFlipper(twin);
+      break;
+    case 'zipline': mountZipline(body,output.end); break;
+    case 'cam': body.camRunning = true; break;
+    case 'belt':
+      body.conveyorStrength = output.strength;
+      if (liveTwin) twin.conveyorStrength = output.strength;
+      break;
+    case 'cannon':
+      fireCannon(body);
+      if (liveTwin) fireCannon(twin);
+      break;
+    case 'bomb': explodeBomb(body); break;
+    case 'gravity':
+      activateTripwireOutput(output);
+      if (output.floodgate) {
+        const gate = hatches.find(entry => entry.body === output.floodgate);
+        if (gate) toggleHatch(gate);
+      }
+      break;
+    case 'fireworks': activateTripwireOutput(output); break;
+  }
+}
+
 const RUBE_TOOLS = {
-  Body, Bodies,
+  Bodies,
   add(body) { Composite.add(world, body); return body; },
+  switch(receiver,output,source,minimum = 1) {
+    receiver.exampleSwitch = {output,source,minimum,seen:new Set(),fired:false};
+    if (output.minimumEach) receiver.exampleSwitch.byLabel = new Map();
+    return receiver;
+  },
+  observeContacts(body,label,minimum) {
+    body.exampleContactCounts ??= new Map();
+    body.exampleContactCounts.set(label,{minimum,seen:new Set()});
+  },
+  receiver(label,x,y,width,height) {
+    return this.add(Bodies.rectangle(x,y,width,height,{
+      isStatic:true,isSensor:true,label,
+      render:{type:'example-fixture',color:'#d1d9e7',fill:'#d1d9e728',width,height}
+    }));
+  },
+  piston(x,y,direction,travel) {
+    const placement = {retractedX:x,y,direction,extendedX:x+direction*travel};
+    const body = this.add(createPistonBody(placement));
+    const entry = {...placement,body,targetX:x};
+    pistons.push(entry);
+    return entry;
+  },
+  elevator(x,lowerY,upperY) {
+    const body = this.add(createElevatorBody({x,lowerY,upperY}));
+    const entry = {body,lowerY,upperY,targetY:lowerY};
+    elevators.push(entry);
+    return entry;
+  },
+  catapult(x,y,direction) {
+    const entry = createCatapultAssembly({pivot:{x,y},direction});
+    this.add(entry.body);
+    catapults.push(entry);
+    return entry;
+  },
+  fan(x,y,range,strength) {
+    const body = spawnToolAt('fan',x,y);
+    body.fanRange = range;
+    body.fanStrength = strength;
+    return body;
+  },
+  portalPair(x1,y1,x2,y2,radius,name) {
+    const index = portals.length;
+    const [firstColor,secondColor] = [['#d484ff','#8765ff'],['#69d4ff','#48a7ff'],['#ef8bea','#ffca93']][index/2];
+    const entry = addPortal(x1,y1,radius,firstColor,name+'₁');
+    const exit = addPortal(x2,y2,radius,secondColor,name+'₂');
+    entry.partner = index+1;
+    exit.partner = index;
+    return [entry,exit];
+  },
+  flipper(x,y,side) {
+    const entry = createFlipperAssembly(x,y,side);
+    Composite.add(world,[entry.body,entry.pivot,entry.constraint]);
+    flippers.push(entry);
+    return entry;
+  },
+  pulley(bodyA,bodyB,x,y) {
+    const anchor = {x,y};
+    const length = Math.hypot(bodyA.position.x-x,bodyA.position.y-y) + Math.hypot(bodyB.position.x-x,bodyB.position.y-y);
+    const link = Constraint.create({bodyA,bodyB,length,render:{type:'pulley'}});
+    link.stiffness = 0;
+    link.pulleyAnchor = anchor;
+    Composite.add(world,link);
+    pulleys.push(link);
+    return link;
+  },
+  cam(x,y,running) {
+    const body = placeOrToggleCamAt({x,y});
+    body.camRunning = running;
+    return body;
+  },
   has(body) { return Composite.get(world, body.id, 'body') === body; },
   gravity:setSandboxGravityImmediately,
-  domino(x,y,index) { return this.add(createDominoRunBody({x,y,angle:0},index)); },
   seesaw(x,y) {
     spawnToolAt('seesaw',x,y);
     return seesaws[seesaws.length - 1].plank;
   },
-  belt(x,y,width,direction) {
+  belt(x,y,width,direction,angle = 0,strength = 1) {
     const body = Bodies.rectangle(x,y,width,12,{
-      isStatic:true, friction:1, label:'conveyor',
+      isStatic:true, angle, friction:1, label:'conveyor',
       render:{type:'conveyor',color:'#ff8800',width,height:12,dir:direction}
     });
     body.isConveyor = true;
     body.conveyorDir = direction;
     body.conveyorSpeed = 3;
+    body.conveyorStrength = strength;
     conveyors.push(body);
     return this.add(body);
   },
@@ -22331,22 +22613,10 @@ const RUBE_TOOLS = {
   },
   bomb(x,y,seed) {
     const body = spawnToolAt('bomb',x,y);
+    Body.setStatic(body,true);
     body.blastSeed = seed;
     body.chainFuseMs = 210 + seed % 60;
     return body;
-  },
-  funnel(x,y) {
-    const entry = createFunnelAssembly({x,y});
-    for (const body of entry.bodies) {
-      Body.translate(body, {x:Math.sign(body.position.x - x) * 13, y:0});
-      this.add(body);
-    }
-    funnels.push(entry);
-    return entry.bodies;
-  },
-  portal(x,y) {
-    placePortal(x,y);
-    return portals[portals.length - 1];
   },
   trampoline(x,y,width) {
     const body = Bodies.rectangle(x,y,width,10,{
@@ -22355,26 +22625,33 @@ const RUBE_TOOLS = {
     body.isTrampoline = true;
     return this.add(body);
   },
-  tripwire(x1,y1,x2,y2,direction,output) {
+  tripwire(x1,y1,x2,y2,direction,output,source) {
     const start = {x:x1,y:y1}, end = {x:x2,y:y2};
     const entry = {id:nextTripwireId++,start,end,geometry:getTripwireGeometry(start,end),direction,cooldowns:new Map()};
     if (output) entry.output = output;
+    if (output?.quorum) entry.arrivals = new Set();
+    if (source) entry.source = source;
     tripwires.push(entry);
     return entry;
   },
-  pinwheel(x,y) {
+  pinwheel(x,y,scale = 0.72,tint) {
     const entry = createPinwheelAssembly({x,y}, 0);
-    Body.scale(entry.body,0.72,0.72);
+    Body.scale(entry.body,scale,scale);
     Body.setDensity(entry.body,0.00045);
-    entry.body.render.size *= 0.72;
+    entry.body.render.size *= scale;
+    if (tint) {
+      entry.body.render.wheelTint = tint;
+      entry.body.render.wheelGlass = tint + '4e';
+    }
     this.add(entry.body);
     Composite.add(world, entry.constraint);
     pinwheels.push(entry);
     return entry.body;
   },
-  magnet(x,y,attracting) {
+  magnet(x,y,attracting,cargo) {
     const body = spawnToolAt('magnet',x,y);
     if (!attracting) spawnToolAt('magnet',x,y);
+    if (cargo) magnets[magnets.length-1].cargo = cargo;
     return body;
   },
   wrecking(x,y,ballX,ballY) {
@@ -22390,23 +22667,26 @@ const RUBE_TOOLS = {
     wreckingBalls.push({anchor,ball,chain});
     return ball;
   },
-  basket(x,y) {
-    const body = createBasketBody({x,y});
-    Body.setStatic(body,true);
-    baskets.push(body);
-    return this.add(body);
-  },
-  hatch(x,y,openUpward) {
-    const placement = getHatchPlacement({x,y},canvas.width,canvas.height);
+  hatch(x,y,openUpward,direction,width = HATCH_WIDTH) {
+    const placement = getHatchPlacement({x,y},canvas.width,canvas.height,width);
+    placement.width = width;
+    placement.direction = direction ?? placement.direction;
+    placement.pivotX = placement.centerX - placement.direction * width / 2;
     const body = this.add(createHatchBody(placement));
     const entry = {...placement,body,openUpward,targetAngle:0};
     hatches.push(entry);
     return body;
   },
-  balloon(x,y,color) {
-    const body = Bodies.circle(x,y,12,{
+  rope(bodyA,bodyB) {
+    const rope = Constraint.create({bodyA,bodyB,stiffness:0.02,damping:0.05,render:{type:'rope'}});
+    Composite.add(world,rope);
+    ropes.push(rope);
+    return rope;
+  },
+  balloon(x,y,color,radius = 12) {
+    const body = Bodies.circle(x,y,radius,{
       restitution:0.1,friction:0.025,frictionAir:0.12,density:0.0014,
-      render:{type:'balloon',color,radius:12}
+      render:{type:'balloon',color,radius}
     });
     body.isBalloon = true;
     return this.add(body);
@@ -22425,6 +22705,8 @@ function buildRubeExample(id) {
   frozenVelocities.clear();
   window._ultraChaosHue = null;
   setMachineViewport(ChaosRubeMachines.viewport(phone));
+  engine.timing.timestamp = engine.timing.lastDelta = 0;
+  engine.timing.timeScale = 1;
   exampleMachine = ChaosRubeMachines.build(id, RUBE_TOOLS, phone);
 }
 
@@ -22493,7 +22775,7 @@ function captureGameState() {
 
 function serializeGameState() {
   if (!globalThis.ChaosSaveCodec) throw new Error('Save module missing');
-  const graph = ChaosSaveCodec.encode(captureGameState());
+  const graph = ChaosSaveCodec.encode(captureGameState(), {compact:exampleMachine?.version === 4});
   return JSON.stringify({
     version:SAVE_VERSION,
     savedAt:new Date().toISOString(),
@@ -22554,9 +22836,10 @@ function readGameSave(serialized) {
     }
   }
   for (const entry of game.state.tripwires) {
-    const {output} = entry;
-    if (output === undefined) continue;
+    const {output,source} = entry;
     const savedBody = body => body?.type === 'body' && Number.isInteger(body.id);
+    if (source !== undefined && !savedBody(source)) throw new Error('Invalid tripwire cargo');
+    if (output === undefined) continue;
     if (!output || typeof output !== 'object' ||
         entry.fired !== undefined && typeof entry.fired !== 'boolean') throw new Error('Invalid tripwire output');
     switch (output.kind) {
@@ -22691,11 +22974,39 @@ function readGameSave(serialized) {
   return game;
 }
 
+function measureExampleAssembly(bodies, constraints) {
+  const bodyTypes = {}, receivers = {}, cargo = {};
+  let dynamic = 0, minX = Infinity, maxX = -Infinity;
+  for (const body of bodies) {
+    const type = body.label === 'pachinko pin' ? 'pachinko-pin' : body.render.type;
+    bodyTypes[type] = (bodyTypes[type] ?? 0) + 1;
+    const contact = body.exampleSwitch?.output.kind;
+    if (contact) receivers[contact] = (receivers[contact] ?? 0) + 1;
+    if (!body.isStatic) {
+      dynamic++;
+      cargo[body.label] = (cargo[body.label] ?? 0) + 1;
+    }
+    if (!body.isSensor) {
+      minX = Math.min(minX, body.bounds.min.x);
+      maxX = Math.max(maxX, body.bounds.max.x);
+    }
+  }
+  const signals = {};
+  for (const entry of tripwires) {
+    const kind = entry.output?.kind ?? 'kick';
+    signals[kind] = (signals[kind] ?? 0) + 1;
+  }
+  return {total:bodies.length, dynamic, static:bodies.length-dynamic, bodyTypes, cargo,
+    bounds:{minX,maxX}, viewportWidth:canvas.width,
+    constraints:constraints.length, portals:portals.length, tripwires:tripwires.length, signals, receivers};
+}
+
 function restoreGameState(game) {
   finishClear(false);
   exampleMachine = game.rubeMachine;
+  if (exampleMachine?.version === 4 && isExampleDemo()) particles.limit = exampleMachine.phone ? 3200 : 20000;
   if (exampleMachine) {
-    setMachineViewport(ChaosRubeMachines.viewport(exampleMachine.phone));
+    setMachineViewport(ChaosRubeMachines.viewport(exampleMachine.phone, exampleMachine.version, exampleMachine.wide === true));
     exampleMachineArt = ChaosRubeMachines.prepare(exampleMachine, () => document.createElement('canvas'));
   }
   const imported = game.bodies.filter(body => body.render?.machineUnits === true);
@@ -22704,7 +23015,7 @@ function restoreGameState(game) {
     for (const body of imported) registerMachineCollision(body, game.state.phaseBodies?.get(body));
   }
   Composite.clear(world, false, true);
-  Engine.clear(engine);
+  Engine.clear(engine, exampleMachine?.version === 4);
   // The same decoded objects populate both the world and the tool registries.
   ({
     paused, currentTool, drawMode, rocketBodies, windForce, windTimer,
@@ -22725,6 +23036,9 @@ function restoreGameState(game) {
     rails, sieves, winches, tripwires, nextTripwireId, ratchetBodies, breaklinks, dampers, pulleys, onewayGates, torsions, syrupPools, keelBodies, cams, hopperBodies, racks, latchArmed, latches, clutches,
     vortexActive, vortexTimer, vortexCenter, pendingPhysicsActions
   } = game.state);
+  if (exampleMachine?.version === 4) {
+    exampleTelemetry = {assembly:measureExampleAssembly(game.bodies,game.constraints), particlePeak:0, trailPeak:0};
+  }
   Object.assign(lessonState, game.lesson); // Keep host callbacks registered in this page.
   Object.assign(engine.gravity, game.gravity);
   Object.assign(engine.timing, game.timing);

@@ -20,6 +20,8 @@ Usage: ./scripts/verify-chaos-engine <command> [options]
   drive sandbox-controls          Prove CLEAR, lesson controls, and SNAP
   drive example-scenes            Drive the built-in example scenes
   drive example-scenes-mobile     Drive examples + slots with iPhone/Android tap
+  drive example-scenes-parts      Erase critical parts on desktop and phone
+  drive example-scenes-performance Measure the live machines without screenshots
   drive puzzle-campaign           Solve every numbered campaign machine
   drive double-exposures           Play twelve machines with two adjustable tools and two timed shutter marks.
   drive shutter-sheets             Use a recorded run to set two marks for someone else to match.
@@ -285,7 +287,7 @@ cmd_doctor() {
 cmd_drive() {
   local journey="${1:-}"
   if [[ -z "$journey" ]]; then
-    echo "usage: ./scripts/verify-chaos-engine drive save-load|world-renderer|spawn-objects|chaos-actions|gravity|sandbox-controls|example-scenes|example-scenes-mobile|ui-layout|dino|car-rocket|one-part-missing|puzzle-campaign|tool-course|clockwork-course|tool-lessons|tool-press|rigging-course|paired-repairs|attempt-film|drive-course|work-orders|puzzle-library|sorting-course|prediction-lab|design-bench|flight-course|repair-coach|operator-room|assembly-course|field-course|test-bay|grand-relays|fault-desk|spare-study|phone-bench|friend-races|discovery|replay-clips|double-exposures|shutter-sheets|offline-races|match-cards|path-reader|experiment-exchange|unfinished-repairs|tool-notebook|qualification-course|phone-startup|repair-transfer|pair-training|machine-diagram|offline-workshop|compound-designer|drawing-exchange|release-trials|repair-celebration" >&2
+    echo "usage: ./scripts/verify-chaos-engine drive save-load|world-renderer|spawn-objects|chaos-actions|gravity|sandbox-controls|example-scenes|example-scenes-mobile|example-scenes-parts|example-scenes-performance|ui-layout|dino|car-rocket|one-part-missing|puzzle-campaign|tool-course|clockwork-course|tool-lessons|tool-press|rigging-course|paired-repairs|attempt-film|drive-course|work-orders|puzzle-library|sorting-course|prediction-lab|design-bench|flight-course|repair-coach|operator-room|assembly-course|field-course|test-bay|grand-relays|fault-desk|spare-study|phone-bench|friend-races|discovery|replay-clips|double-exposures|shutter-sheets|offline-races|match-cards|path-reader|experiment-exchange|unfinished-repairs|tool-notebook|qualification-course|phone-startup|repair-transfer|pair-training|machine-diagram|offline-workshop|compound-designer|drawing-exchange|release-trials|repair-celebration" >&2
     exit 2
   fi
   cmd_doctor

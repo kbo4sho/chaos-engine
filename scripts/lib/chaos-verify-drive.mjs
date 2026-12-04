@@ -254,7 +254,7 @@ async function driveCoupledSaveLoad(page, originalSlot) {
   await page.select('#save-slot','example:cinder-foundry');
   await page.waitForSelector('#save-confirm[open]');
   await page.click('#save-accept');
-  await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.milestones.length >= 6);
+  await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.milestones.some(stage => stage.id === "row-3"));
   await page.click('#btn-pause');
   const before = await progress();
   await page.select('#save-slot','2');
@@ -266,37 +266,63 @@ async function driveCoupledSaveLoad(page, originalSlot) {
   await page.select('#save-slot','2');
   await page.click('#btn-load');
   await page.waitForSelector('#save-confirm[open]');
+  const restoreStarted = await page.evaluate(() => performance.now());
   await page.click('#save-accept');
+  const restoreMs = Math.round(await page.evaluate(start => performance.now() - start, restoreStarted));
   const loaded = await readUi(page);
   const after = await progress();
   await shot(page,'09-foundry-restored.png');
+  const slot2Bytes = Buffer.byteLength(saved.storage['chaos-engine-save-2'] || '');
   record('machine-mid-chain-save-reload',
-    before.id === 'cinder-foundry' && before.milestones.length >= 6 && !before.finale &&
+    before.id === 'cinder-foundry' && before.milestones.some(stage => stage.id === 'row-3') && !before.finale &&
     JSON.stringify(before) === JSON.stringify(after) && loaded.host?.paused &&
     saved.feedback.includes('SAVED TO SLOT 2') && loaded.feedback.includes('LOADED SLOT 2') &&
-    parseSave(saved.storage['chaos-engine-save-2'])?.version === 1 &&
+    parseSave(saved.storage['chaos-engine-save-2'])?.version === 1 && slot2Bytes < 1_500_000 &&
     loaded.storage['chaos-engine-save-2'] === saved.storage['chaos-engine-save-2'] &&
     loaded.storage['chaos-engine-save-1'] === originalSlot,
-  {before,after,paused:loaded.host?.paused,savedFeedback:saved.feedback,loadedFeedback:loaded.feedback});
+  {before,after,paused:loaded.host?.paused,slot2Bytes,restoreMs,savedFeedback:saved.feedback,loadedFeedback:loaded.feedback});
   await page.click('#btn-pause');
   await page.waitForFunction(() => window.ChaosEngine.getExampleProgress()?.finale);
   await shot(page,'10-foundry-resumed-finale.png');
   const finale = await progress();
-  record('saved-machine-reaches-finale', finale.finale && finale.milestones.length === 10, finale);
+  record('saved-machine-reaches-finale', finale.finale && finale.milestones.length === RUBE_EXAMPLES[0].stages.length, finale);
 
   fs.writeFileSync(path.join(outDir,'machine-save-state.json'),JSON.stringify({
-    before,after,finale,slot1Unchanged:loaded.storage['chaos-engine-save-1'] === originalSlot,
+    before,after,finale,slot2Bytes,restoreMs,slot1Unchanged:loaded.storage['chaos-engine-save-1'] === originalSlot,
     slot2:parseSave(loaded.storage['chaos-engine-save-2'])
   },null,2));
+
+  await page.click('#btn-pause');
+  await page.click('#btn-save');
+  await page.waitForSelector('#save-confirm[open]');
+  await page.click('#save-accept');
+  const finishedSave = (await readUi(page)).storage['chaos-engine-save-2'];
+  await page.reload({waitUntil:'networkidle0'});
+  await page.select('#save-slot','2');
+  await page.click('#btn-load');
+  await page.waitForSelector('#save-confirm[open]');
+  await page.click('#save-accept');
+  const finishedUi = await readUi(page);
+  const presentation = await examplePresentation(page);
+  const restoredFinale = await progress();
+  await shot(page,'11-foundry-finale-reloaded.png');
+  record('finale-presentation-persists',Boolean(parseSave(finishedSave)?.graph) &&
+    finishedUi.storage['chaos-engine-save-2'] === finishedSave &&
+    finishedUi.storage['chaos-engine-save-1'] === originalSlot &&
+    JSON.stringify(restoredFinale) === JSON.stringify(finale) &&
+    showsSandboxControls(presentation) && !presentation.loadToastHidden, {
+      presentation,restoredFinale,slot2Bytes:Buffer.byteLength(finishedSave || '')
+    });
+
 }
 
 const RUBE_EXAMPLES = [
-  {id:'cinder-foundry', name:'Cinder Foundry', planet:'EARTH', finalePlanet:'EARTH',
-    stages:['ramp','dominos','transfer','seesaw','conveyor','chute','trigger','cannon','charge','blast']},
-  {id:'orbital-bloom', name:'Orbital Bloom', planet:'MARS', finalePlanet:'MARS',
-    stages:['funnel','rail','portal','trampoline','tripwire','wheel','magnet','chute','ignition','fireworks']},
-  {id:'tidal-lock', name:'Tidal Lock', planet:'EARTH', finalePlanet:'MOON',
-    stages:['ramp','pendulum','pearl','sluice','spillway','conveyor','funnel','gravity','basket','tide']}
+  {id:'cinder-foundry', name:'Cinder Foundry', planet:'EARTH', finalePlanet:'EARTH', minimumBodies:550,
+    stages:['press','billet','lift','top','hammer','tip','belt','first','row-1','row-2','row-3','row-4','smelter','west-forge','east-forge','pour','shot-a','shot-b','blast']},
+  {id:'orbital-bloom', name:'Orbital Bloom', planet:'MARS', finalePlanet:'MARS', minimumBodies:450,
+    stages:['updraft','cup','array-a','array-b','repeller','attractor','array-c','spring','crown','violet','blue','galaxy','west-gate','east-gate','focus','wave-1','wave-2','wave-3','fireworks']},
+  {id:'tidal-lock', name:'Tidal Lock', planet:'EARTH', finalePlanet:'MOON', minimumBodies:500,
+    stages:['head','counter','cable','cam','kicker','belt','split','west-wheel','east-wheel','west-flow','east-flow','gravity','gate-1','vent-1','gate-2','vent-2','gate-3','tide']}
 ];
 const EXAMPLE_SLOTS = ['example:kinetic-cascade', 'example:halo-garden', 'example:wreck-deck',
   ...RUBE_EXAMPLES.map(({id}) => `example:${id}`)];
@@ -321,6 +347,42 @@ function showsSandboxControls({compact, toolbarVisible, chaosVisible, toolsExpan
   return !compact && toolbarVisible && chaosVisible && toolsExpanded && chaosExpanded;
 }
 
+async function measureExampleFrames(page, id) {
+  // Observer only. Start after the native confirmation click and sample the
+  // interval between rAF callbacks until the first rendered finale frame.
+  await page.evaluate(sceneId => {
+    const button = document.getElementById('save-accept');
+    button.addEventListener('click', () => {
+      let previous = 0;
+      cancelAnimationFrame(window.__exampleFrameRequest);
+      const intervals = [];
+      const capture = timestamp => {
+        const progress = window.ChaosEngine.getExampleProgress();
+        if (progress?.id === sceneId) {
+          if (previous) intervals.push(timestamp - previous);
+          previous = timestamp;
+          if (progress.finale) {
+            const totalMs = intervals.reduce((total, delta) => total + delta, 0);
+            intervals.sort((a,b) => a-b);
+            const worst = intervals.at(-1);
+            const p95 = intervals[Math.ceil(intervals.length * 0.95) - 1];
+            window.__exampleFrames = {
+              frames:intervals.length, totalMs, meanFps:1000 * intervals.length / totalMs,
+              p5Fps:1000 / p95, minFps:1000 / worst, longestFrameMs:worst,
+              physicsToWall:progress.elapsedMs / totalMs,
+              particlePeak:window.ChaosEngine.getExampleTelemetry().particlePeak
+            };
+            return;
+          }
+        }
+        window.__exampleFrameRequest = requestAnimationFrame(capture);
+      };
+      window.__exampleFrames = null;
+      window.__exampleFrameRequest = requestAnimationFrame(capture);
+    }, {capture:true, once:true});
+  }, id);
+}
+
 async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   const key = prefix + scene.id;
   const pointer = tap ? tapEl : (tab, selector) => tab.click(selector);
@@ -335,6 +397,7 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   }
   const title = await page.$eval('#save-confirm-title', element => element.textContent);
   await shot(page, `${key}-confirm.png`);
+  await measureExampleFrames(page, scene.id);
   const acceptedAt = Date.now();
   await pointer(page, '#save-accept');
 
@@ -343,11 +406,13 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
     const rect = canvas.getBoundingClientRect();
     return {
       progress:window.ChaosEngine.getExampleProgress(), renderer:window.__chaosRenderStats.renderer,
+      assembly:window.ChaosEngine.getExampleTelemetry(),
       planet:document.getElementById('planet-name').textContent,
       feedback:document.getElementById('save-feedback').textContent,
       objCount:Number(document.getElementById('obj-count').textContent),
       compactControls:document.getElementById('app').classList.contains('compact-example'),
       canvas:{width:canvas.width, height:canvas.height, displayWidth:rect.width, displayHeight:rect.height,
+        wrapWidth:canvas.parentElement.clientWidth,
         inView:rect.x >= 0 && rect.y >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1}
     };
   });
@@ -355,10 +420,21 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   const start = await probe();
   const startPresentation = await examplePresentation(page);
   await shot(page, `${key}-start.png`);
+  const machineWidthPx = ((start.assembly?.bounds.maxX ?? 0) - (start.assembly?.bounds.minX ?? 0)) *
+    start.canvas.displayWidth / start.canvas.width;
+  const canvasFill = machineWidthPx / start.canvas.displayWidth;
+  if (!tap) {
+    record(`widescreen-${key}`, canvasFill >= 0.85, {
+      bounds:start.assembly.bounds,machineWidthPx,canvasFill,playfieldFill:machineWidthPx/start.canvas.wrapWidth,
+      canvas:start.canvas
+    });
+  }
   record(`load-${key}`, title === `Load ${scene.name}?` &&
     start.feedback.includes(`LOADED ${scene.name.toUpperCase()}`) && start.objCount > 5 &&
     start.planet === scene.planet && start.progress?.id === scene.id && start.progress.milestones.length === 0 &&
-    start.canvas.inView && start.canvas.width === (tap ? 620 : 1200) && startPresentation.loadToastHidden &&
+    start.canvas.inView && start.canvas.width === (tap ? 960 : 1920) &&
+    (start.assembly?.total ?? 0) >= (tap ? scene.minimumBodies : 850) &&
+    (tap || start.assembly.dynamic >= 650) && startPresentation.loadToastHidden &&
     (prefix !== '390x664-' || (start.compactControls && start.canvas.displayWidth >= 300 &&
       !startPresentation.toolbarVisible && !startPresentation.chaosVisible)),
   {title, ...start, presentation:startPresentation});
@@ -366,32 +442,188 @@ async function driveRubeExample(page, scene, {tap = false, prefix = ''} = {}) {
   const waitForStages = count => page.waitForFunction((id, count) => {
     const progress = window.ChaosEngine.getExampleProgress();
     return progress?.id === id && progress.milestones.length >= count;
-  }, {timeout:26000}, scene.id, count);
+  }, {timeout:35000}, scene.id, count);
 
   try {
-    await waitForStages(5);
+    await waitForStages(2);
+    await shot(page, `${key}-avalanche.png`);
+    const midpoint = Math.floor(scene.stages.length / 2);
+    await waitForStages(midpoint);
     const mid = await probe();
     await shot(page, `${key}-mid.png`);
-    record(`mid-${key}`, !mid.progress.finale && mid.progress.milestones.slice(0, 5)
+    record(`mid-${key}`, !mid.progress.finale && mid.progress.milestones.slice(0, midpoint)
       .every((stage, index) => stage.id === scene.stages[index]), mid.progress);
 
     await waitForStages(scene.stages.length);
+    await page.waitForFunction(() => window.__exampleFrames?.frames > 0, {timeout:5000});
     const end = await probe();
+    const fps = await page.evaluate(() => window.__exampleFrames);
     await shot(page, `${key}-finale.png`);
     const milestones = end.progress.milestones;
     record(`finale-${key}`, end.progress.finale && end.planet === scene.finalePlanet &&
+      end.progress.elapsedMs >= 12000 && end.progress.elapsedMs <= 25000 &&
       milestones.length === scene.stages.length && milestones.every((stage, index) =>
         stage.id === scene.stages[index] && (index === 0 || stage.ms > milestones[index - 1].ms)),
-    {...end.progress, wallMs:Date.now() - acceptedAt, planet:end.planet});
+    {...end.progress, wallMs:Date.now() - acceptedAt, planet:end.planet, fps, assembly:end.assembly, renderer:end.renderer});
+    record(`physics-clock-${key}`, fps.physicsToWall >= 0.8 && fps.physicsToWall <= 1.15,
+      {physicsMs:end.progress.elapsedMs, ...fps});
     if (prefix === '390x664-') {
       const presentation = await examplePresentation(page);
       record(`finale-controls-${key}`, showsSandboxControls(presentation) &&
         !presentation.loadToastHidden && end.canvas.inView, {...presentation, canvas:end.canvas});
     }
   } catch (error) {
+    await page.evaluate(() => cancelAnimationFrame(window.__exampleFrameRequest));
     await shot(page, `${key}-stalled.png`);
     record(`finale-${key}`, false, {...await probe(), error:error.message});
   }
+}
+
+async function reloadEditedMachine(page,prefix) {
+  const beforeSaving = await readUi(page);
+  record(`${prefix}examples-left-slot-2-empty`,!beforeSaving.storage['chaos-engine-save-2'],{
+    storageKeys:beforeSaving.storageKeys
+  });
+  await tapEl(page,'#btn-pause');
+  await page.select('#save-slot','2');
+  await tapEl(page,'#btn-save');
+  const savedUi = await readUi(page);
+  const editedSave = savedUi.storage['chaos-engine-save-2'];
+  await shot(page,`${prefix}edited-slot-2-saved.png`);
+  await page.reload({waitUntil:'networkidle0'});
+  await page.select('#save-slot','2');
+  await tapEl(page,'#btn-load');
+  await page.waitForSelector('#save-confirm[open]');
+  await tapEl(page,'#save-accept');
+  const reloaded = await readUi(page);
+  const presentation = await examplePresentation(page);
+  await shot(page,`${prefix}edited-slot-2-reloaded.png`);
+  record(`${prefix}edit-presentation-persists`,Boolean(parseSave(editedSave)?.graph) &&
+    reloaded.storage['chaos-engine-save-2'] === editedSave && reloaded.host?.paused &&
+    reloaded.feedback.includes('LOADED SLOT 2') && showsSandboxControls(presentation) &&
+    !presentation.loadToastHidden,{
+      presentation,slot2Bytes:Buffer.byteLength(editedSave || ''),feedback:reloaded.feedback
+    });
+  return editedSave;
+}
+
+async function driveExamplePartRemoval(page, KnownDevices) {
+  const parts = [
+    ['cinder-foundry','wrecking hammer','hammer'],
+    ['cinder-foundry','pour collector','pour'],
+    ['orbital-bloom','updraft crown','cup'],
+    ['orbital-bloom','focus crystal','focus'],
+    ['tidal-lock','counterweight crown','counter'],
+    ['tidal-lock','tailrace mixing bed','gravity']
+  ];
+  for (const mobile of [false,true]) {
+    if (mobile) {
+      const device = KnownDevices['iPhone 13'];
+      await page.emulate({...device,viewport:{...device.viewport,height:664}});
+    }
+    const press = mobile ? tapEl : (tab,selector) => tab.click(selector);
+    const layout = mobile ? '390x664' : '1280x800';
+    for (const [id,part,missing] of parts) {
+      const scene = RUBE_EXAMPLES.find(example => example.id === id);
+      const key = `${layout}-${id}-${missing}`;
+      await page.goto(url,{waitUntil:'networkidle0'});
+      await page.select('#save-slot',`example:${id}`);
+      await page.waitForSelector('#save-confirm[open]');
+      await press(page,'#save-accept');
+      if (mobile) await press(page,'#toggle-toolbar');
+      await press(page,'[data-tool="eraser"]');
+      const point = await page.evaluate(label => {
+        const canvas = document.getElementById('game');
+        const rect = canvas.getBoundingClientRect();
+        const part = ChaosEngine.getExampleInspection(label)?.part;
+        return part && {x:rect.left + part.x*rect.width/canvas.width,y:rect.top + part.y*rect.height/canvas.height};
+      },part);
+      if (!point) {
+        record(key,false,{part,error:'part was absent before the Eraser action'});
+        continue;
+      }
+      if (mobile) await page.touchscreen.tap(point.x,point.y);
+      else await page.mouse.click(point.x,point.y);
+      const inspect = () => page.evaluate(label => ({
+        ...ChaosEngine.getExampleInspection(label),progress:ChaosEngine.getExampleProgress()
+      }),part);
+      const after = await inspect();
+      await shot(page,`${key}-erased.png`);
+      await page.waitForFunction(() => {
+        const progress = ChaosEngine.getExampleProgress();
+        return progress?.finale || progress?.elapsedMs >= 25000;
+      },{timeout:42000});
+      const stalled = await inspect();
+      await shot(page,`${key}-result.png`);
+      const downstream = scene.stages.slice(scene.stages.indexOf(missing));
+      record(key,!after.part && !stalled.progress.finale && stalled.progress.elapsedMs >= 25000 &&
+        downstream.every(stage => !stalled.reached.includes(stage)),{part,point,after,stalled,downstream});
+    }
+    await page.goto(url,{waitUntil:'networkidle0'});
+    await page.select('#save-slot','example:orbital-bloom');
+    await page.waitForSelector('#save-confirm[open]');
+    await press(page,'#save-accept');
+    if (mobile) await press(page,'#toggle-toolbar');
+    await press(page,'[data-tool="eraser"]');
+    const observeOverlap = () => page.evaluate(() => ({
+      rail:ChaosEngine.getExampleInspection('west star gate')?.part,
+      sensor:ChaosEngine.getExampleInspection('focus crystal')?.part
+    }));
+    const before = await observeOverlap();
+    const tapPoint = await page.evaluate(({x,y}) => {
+      const canvas = document.getElementById('game');
+      const rect = canvas.getBoundingClientRect();
+      return {x:rect.left+x*rect.width/canvas.width,y:rect.top+y*rect.height/canvas.height};
+    },before.rail);
+    if (mobile) await page.touchscreen.tap(tapPoint.x,tapPoint.y);
+    else await page.mouse.click(tapPoint.x,tapPoint.y);
+    const after = await observeOverlap();
+    await shot(page,`${layout}-orbital-bloom-overlap-eraser.png`);
+    record(`${layout}-orbital-bloom-erase-rail-preserves-sensor`, Boolean(before.rail && before.sensor) &&
+      after.rail === null && JSON.stringify(after.sensor) === JSON.stringify(before.sensor),{before,tapPoint,after});
+  }
+  await page.goto(url,{waitUntil:'networkidle0'});
+  await page.select('#save-slot','example:cinder-foundry');
+  await page.waitForSelector('#save-confirm[open]');
+  await tapEl(page,'#save-accept');
+  await tapEl(page,'#toggle-toolbar');
+  await tapEl(page,'[data-tool="ball"]');
+  await tapCanvas(page);
+  await reloadEditedMachine(page,'390x664-');
+  result.passed = result.failures.length === 0;
+}
+
+async function driveExamplePerformance(page, KnownDevices) {
+  for (const profile of ['1280×800',...MOBILE_DEVICES]) {
+    const mobile = profile !== '1280×800';
+    if (mobile) {
+      const short = profile === '390×664';
+      const device = KnownDevices[short ? 'iPhone 13' : profile];
+      await page.emulate(short ? {...device,viewport:{...device.viewport,height:664}} : device);
+    }
+    const press = mobile ? tapEl : (tab,selector) => tab.click(selector);
+    await page.goto(url,{waitUntil:'networkidle0'});
+    for (const scene of RUBE_EXAMPLES) {
+      await page.select('#save-slot',`example:${scene.id}`);
+      await page.waitForSelector('#save-confirm[open]');
+      await measureExampleFrames(page,scene.id);
+      await press(page,'#save-accept');
+      try {
+        await page.waitForFunction(() => Boolean(window.__exampleFrames),{polling:250,timeout:35000});
+      } catch (error) {
+        record(`timing-${profile}-${scene.id}-timeout`,false,error.message);
+      }
+      const detail = await page.evaluate(() => ({
+        fps:window.__exampleFrames,
+        progress:ChaosEngine.getExampleProgress(),
+        assembly:ChaosEngine.getExampleTelemetry()
+      }));
+      record(`timing-${profile}-${scene.id}`,detail.progress?.finale &&
+        detail.progress.elapsedMs >= 12000 && detail.progress.elapsedMs <= 25000 &&
+        detail.fps?.meanFps >= 55 && detail.fps.physicsToWall >= 0.8 && detail.fps.physicsToWall <= 1.15,detail);
+    }
+  }
+  result.passed = result.failures.length === 0;
 }
 
 async function driveExampleScenes(page) {
@@ -560,6 +792,7 @@ async function driveExampleScenesOnDevice(page, deviceName, KnownDevices) {
   }
 
   for (const scene of RUBE_EXAMPLES) await driveRubeExample(page, scene, {tap:true, prefix});
+  let editedSave;
   if (compact) {
     await tapEl(page, '#toggle-toolbar');
     await tapEl(page, '#toggle-chaos');
@@ -590,6 +823,7 @@ async function driveExampleScenesOnDevice(page, deviceName, KnownDevices) {
       !before.chaosVisible && showsSandboxControls(after) && !after.loadToastHidden &&
       after.feedback === 'LOADED CINDER FOUNDRY' && addedBodies.length === 1 &&
       progress?.id === 'cinder-foundry' && !progress.finale, {before,tap,after,addedBodies,progress});
+    editedSave = await reloadEditedMachine(page,prefix);
   }
 
   await closeDialogIfOpen(page);
@@ -605,7 +839,7 @@ async function driveExampleScenesOnDevice(page, deviceName, KnownDevices) {
   });
 
   const slotsSafe = ui.storage['chaos-engine-save-1'] === userSave
-    && !ui.storage['chaos-engine-save-2']
+    && ui.storage['chaos-engine-save-2'] === editedSave
     && !ui.storage['chaos-engine-save-3']
     && EXAMPLE_SLOTS.every(value => ui.slotValues.includes(value));
   record(`${prefix}slots-untouched`, slotsSafe, {
@@ -1461,6 +1695,8 @@ const journeys = {
   'save-load': driveSaveLoad,
   'example-scenes': driveExampleScenes,
   'example-scenes-mobile': driveExampleScenesMobile,
+  'example-scenes-parts': driveExamplePartRemoval,
+  'example-scenes-performance': driveExamplePerformance,
   'ui-layout': driveUiLayout
 };
 if (!journeys[journey]) {
@@ -1493,7 +1729,7 @@ try {
     consoleLines.push(`[pageerror] ${error.message}`);
   });
   await journeys[journey](page, KnownDevices);
-  if (['example-scenes','example-scenes-mobile','ui-layout','save-load','world-renderer','offline-workshop'].includes(journey)) {
+  if (['example-scenes','example-scenes-mobile','example-scenes-parts','example-scenes-performance','ui-layout','save-load','world-renderer','offline-workshop'].includes(journey)) {
     const consoleErrors = consoleLines.filter(line => line.startsWith('[error]')).length;
     const pageErrors = consoleLines.filter(line => line.startsWith('[pageerror]')).length;
     record('browser-errors', consoleErrors === 0 && pageErrors === 0, {consoleErrors, pageErrors});

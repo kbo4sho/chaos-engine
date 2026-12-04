@@ -1,18 +1,18 @@
 {
   "format": 1,
-  "version": "17c6823cd1f70326",
+  "version": "e307d4f72d1716af",
   "benchVersion": "9a4557e4cb48",
-  "bytes": 4470307,
+  "bytes": 4523575,
   "assets": [
     {
       "path": "engine/particles.js",
-      "size": 4093,
-      "hash": "e5517499b17043454be14980f4bcf507a24ac2fc73068727c931ee88a0e5b3e6"
+      "size": 4118,
+      "hash": "7c3a8aff6b07a0b85af0f1fa0b2e0a369c23b7d9b1f90d6a42219ea43efa8f5f"
     },
     {
       "path": "engine/physics.js",
-      "size": 56145,
-      "hash": "c7bff19903c3e40660df77e8e2f4d4cc823587e195a7f7dcefbee5107e9913fd"
+      "size": 56583,
+      "hash": "c14b7353455f6b309d45f050e54246be793cc5b45830afd346bfe8064b275cc7"
     },
     {
       "path": "engine/webgl2-renderer.js",
@@ -21,13 +21,13 @@
     },
     {
       "path": "examples/chaos-examples.js",
-      "size": 1472,
-      "hash": "8b6e8189f84cf100484df0bac042836a1cbf9b9fe2e60b60a8b39829db8a67ec"
+      "size": 1563,
+      "hash": "67439715438f85dca1e6135f1d92597365e207f8b16a84165c47de9151a66d34"
     },
     {
       "path": "examples/rube-machines.js",
-      "size": 17456,
-      "hash": "1538375d181cdedb4b76a0d695cc16a68aa7f32ddbf408b7ba968d10d615abe6"
+      "size": 52737,
+      "hash": "63537fb273832f66e270ec0bd5b8c7ebd0346f7184c74ba1f06e0293955467f5"
     },
     {
       "path": "flags.js",
@@ -36,8 +36,8 @@
     },
     {
       "path": "index.html",
-      "size": 848415,
-      "hash": "f8100fa91a07aa2f8d4369957704e14c8f903d2e415b256eb5a47276c69416e7"
+      "size": 863017,
+      "hash": "b750d3c84f3c2de079c221d7889565cb7ce67051eff5212740c5e60d3fd545c5"
     },
     {
       "path": "one-part-missing.html",
@@ -776,8 +776,8 @@
     },
     {
       "path": "save-codec.js",
-      "size": 4158,
-      "hash": "9f356042efc96fcdbc64e8fc5460176cf779fd5a83ff2de721f3518c560d9340"
+      "size": 6989,
+      "hash": "d50bc1e63d634670af5f69aa362ac3a4b0d24c5515c7913e958d5dd12fbec556"
     },
     {
       "path": "vendor/MATTER-LICENSE",
