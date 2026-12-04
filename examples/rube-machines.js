@@ -520,10 +520,12 @@
     const cross = a.receiver('powerhouse trip plate',533,y(474),30,66);
     a.switch(cross,{kind:'belt',body:flumes[0],twin:flumes[1],strength:0.34},shuttle);
     const west = a.belt(wide ? 344 : 367,y(763),wide ? 355 : 306,1,0.018,2.2);
-    const east = a.belt(wide ? 808 : 791,y(781),wide ? 315 : 267,-1,-0.018,2.0);
+    // Catch the desktop sluice discharge above the wheel and hand it off
+    // from the inner belt edge directly onto the spillway.
+    const east = a.belt(wide ? 838 : 791,y(781),wide ? 270 : 267,-1,-0.018,2.0);
     deck('west terrace wall',wide ? 181 : 208,584,wide ? 181 : 208,772,12);
-    deck('east terrace wall',wide ? 965 : 930,601,wide ? 965 : 930,792,12);
-    deck('east spillway',698,794,620,882,12);
+    deck('east terrace wall',wide ? 965 : 930,wide ? 470 : 601,wide ? 965 : 930,792,12);
+    deck('east spillway',wide ? 721 : 698,wide ? 786 : 794,620,882,12);
     deck('west spillway',501,776,552,879,12);
     deck('tailrace sidewall',458,815,474,947,12);
     deck('tailrace sidewall',704,821,671,947,12);

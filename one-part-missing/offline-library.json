@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "version": "635356a91d6eb281",
+  "version": "e307d4f72d1716af",
   "benchVersion": "9a4557e4cb48",
-  "bytes": 4523402,
+  "bytes": 4523575,
   "assets": [
     {
       "path": "engine/particles.js",
@@ -26,8 +26,8 @@
     },
     {
       "path": "examples/rube-machines.js",
-      "size": 52564,
-      "hash": "f35bf46db1c27d53451241f762b75265d67851b883953a4ec811931401a71605"
+      "size": 52737,
+      "hash": "63537fb273832f66e270ec0bd5b8c7ebd0346f7184c74ba1f06e0293955467f5"
     },
     {
       "path": "flags.js",

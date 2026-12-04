@@ -408,6 +408,18 @@ describe('Rube Goldberg example machines', () => {
         expect(assembly.total).toBe(assembly.dynamic + assembly.static);
         const times = progress.milestones.map(stage => stage.ms);
         expect(times.every((ms, i) => i === 0 || ms > times[i - 1])).toBe(true);
+        if (id === 'tidal-lock' && size.width === 1280) {
+          const eastTailrace = progress.milestones.find(stage => stage.id === 'east-flow');
+          expect(eastTailrace.ms).toBeLessThanOrEqual(14000);
+          expect(progress.elapsedMs).toBeGreaterThanOrEqual(13000);
+          expect(progress.elapsedMs).toBeLessThanOrEqual(16000);
+          const escapedPearls = api.run(`(() => {
+            const bodies = Composite.allBodies(world);
+            const wall = bodies.find(body => body.label === 'east terrace wall');
+            return bodies.filter(body => body.label === 'flood pearl 1' && body.position.x > wall.bounds.max.x).length;
+          })()`);
+          expect(escapedPearls).toBe(0);
+        }
         timings.push(times);
         expect(api.errors).toEqual([]);
       }
