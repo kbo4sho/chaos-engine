@@ -1,6 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+// Physics waits are bound to frame rate: gravity eases 5% per tick and needs 77 ticks
+// to get under 0.02, a freeze lasts 180 ticks, and 8 s fails below about 10 fps.
+const PHYSICS_WAIT_MS = 30000;
+
 const count = page => page.$eval('#obj-count', element => Number(element.textContent));
 
 function motion(page) {
@@ -58,7 +62,7 @@ async function spawn(page, api) {
 async function chaos(page, api) {
   await planet(page, 'Space');
   await page.click('#btn-pause');
-  await page.waitForFunction(() => Math.abs(engine.gravity.y) < 0.02, { timeout: 8000 });
+  await page.waitForFunction(() => Math.abs(engine.gravity.y) < 0.02, { timeout: PHYSICS_WAIT_MS });
   for (let row = 1; row <= 3; row++) {
     for (let col = 1; col <= 7; col++) await tap(page, col / 8, row / 4);
   }
@@ -101,7 +105,7 @@ async function chaos(page, api) {
   await page.waitForFunction(id => {
     const body = Composite.get(world, id, 'body');
     return body && !body.isStatic;
-  }, { timeout: 8000 }, freezeTarget.id);
+  }, { timeout: PHYSICS_WAIT_MS }, freezeTarget.id);
   const thawed = (await motion(page)).find(body => body.id === freezeTarget.id);
   api.record('freeze-and-thaw-same-body',
     frozen?.static && frozen.vx === 0 && frozen.vy === 0 && thawed && !thawed.static,
@@ -150,7 +154,7 @@ async function gravity(page, api) {
   }
   async function drop(name) {
     const target = await page.$eval(`#gravity-panel .planet-btn[data-name="${name}"]`, element => Number(element.dataset.gravity));
-    await page.waitForFunction(g => Math.abs(engine.gravity.y - g) < 0.02, { timeout: 8000 }, target);
+    await page.waitForFunction(g => Math.abs(engine.gravity.y - g) < 0.02, { timeout: PHYSICS_WAIT_MS }, target);
     await tap(page, 0.45, 0.26);
     await waitCount(page, 1);
     return page.evaluate(async () => {
