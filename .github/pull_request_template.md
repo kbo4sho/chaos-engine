@@ -18,5 +18,5 @@
 
 <!-- e.g. artifacts/verify-chaos-engine/<run-id>/ -->
 
-- [ ] New user-facing features have a `features/*.md` entry (and the skill copy)
+- [ ] New user-facing features have a `features/*.md` entry
 - [ ] Ran `/maintain-verification-skill` if the UI, selectors, or journeys changed

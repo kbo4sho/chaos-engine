@@ -8,7 +8,7 @@
     "test:verify": "node scripts/test-verify-ownership.mjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "build": "node scripts/build-puzzle-bench.mjs && node scripts/check-syntax.mjs",
+    "build": "node scripts/build-puzzle-bench.mjs && node scripts/check-syntax.mjs && node scripts/check-features-source.mjs",
     "lint": "node scripts/lint.mjs",
     "lint:baseline": "node scripts/lint.mjs --baseline",
     "lint:prune": "node scripts/lint.mjs --prune",

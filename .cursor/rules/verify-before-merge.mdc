@@ -11,7 +11,7 @@ Required sequence: `./scripts/verify-chaos-engine launch`, `doctor`, `drive` eac
 
 `npm test` and `npm run build` must pass.
 
-New user-facing features need a `features/*.md` entry (mirror it under `.cursor/skills/verify-chaos-engine/features/`). When the UI or selectors change, update the skill with `/maintain-verification-skill`.
+New user-facing features need a `features/*.md` entry. When the UI or selectors change, update the skill with `/maintain-verification-skill`.
 
 PR descriptions need a Verification section that names the journeys run and the evidence paths.
 
