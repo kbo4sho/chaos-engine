@@ -11,7 +11,7 @@ const baseRules = {
 };
 
 // Variables the tests fill with file contents (index.html, save-codec.js, ...) or slices of them.
-const SOURCE_TEXT = String.raw`/^(scriptContent|source|html|sandboxHtml|opmHtml|flagsScript|flagsSrc|pulseSource|codec|examples|machines|bench|\w+Section)$/`;
+const SOURCE_TEXT = String.raw`/^(scriptContent|source|html|sandboxHtml|opmHtml|flagsScript|flagsSrc|pulseSource|codec|examples|bench|\w+Section)$/`;
 
 export default [
   {
