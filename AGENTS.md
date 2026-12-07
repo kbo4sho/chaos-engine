@@ -18,7 +18,7 @@ Do not weaken a journey to make it pass. Do not call internal setters (`serializ
 
 ## Feature map and skill maintenance
 
-- New user-facing features get a `features/*.md` entry (and the copy under `.cursor/skills/verify-chaos-engine/features/`) with the four required H2s.
+- New user-facing features get a `features/*.md` entry with the four required H2s (see `features/README.md`).
 - When the UI, selectors, or journeys change, update the skill with `/maintain-verification-skill`.
 
 ## Pull requests
