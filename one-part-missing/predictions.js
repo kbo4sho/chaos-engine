@@ -151,7 +151,9 @@ export function predictionBook(getStorage) {
       try {
         getStorage().setItem(k, '1');
         memory.delete(k);
-      } catch {}
+      } catch {
+        // Storage full or blocked: the mark stays in memory.
+      }
     }
   }
   const learned = (k, m) => has(key(k, m, 'correct'));

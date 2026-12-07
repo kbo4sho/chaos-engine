@@ -58,7 +58,9 @@ function info(job) {
 function emit(port, value) {
   try {
     port.postMessage(value);
-  } catch {}
+  } catch {
+    // The page may be gone (closed port): a lost status message is harmless.
+  }
 }
 function progress(job) {
   for (const p of job.ports) emit(p, info(job));

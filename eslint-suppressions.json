@@ -24,116 +24,11 @@
       "count": 1
     }
   },
-  "one-part-missing/bench-drafts.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "one-part-missing/control-room/console.js": {
-    "no-empty": {
-      "count": 3
-    }
-  },
-  "one-part-missing/control-room/desk.js": {
-    "no-empty": {
-      "count": 4
-    }
-  },
-  "one-part-missing/design-bench.js": {
-    "no-empty": {
-      "count": 2
-    }
-  },
-  "one-part-missing/discovery/desk.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "one-part-missing/discovery/double-records.js": {
-    "no-empty": {
-      "count": 3
-    }
-  },
-  "one-part-missing/draft-desk.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "one-part-missing/drawing-exchange.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "one-part-missing/fault-desk/desk.js": {
-    "no-empty": {
-      "count": 2
-    }
-  },
   "one-part-missing/gifenc.js": {
     "no-redeclare": {
       "count": 3
     },
     "no-unused-vars": {
-      "count": 1
-    }
-  },
-  "one-part-missing/library.js": {
-    "no-empty": {
-      "count": 2
-    }
-  },
-  "one-part-missing/match-cards.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "one-part-missing/pair-training.js": {
-    "no-empty": {
-      "count": 2
-    }
-  },
-  "one-part-missing/play.js": {
-    "no-empty": {
-      "count": 4
-    }
-  },
-  "one-part-missing/predictions.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "one-part-missing/race-book.js": {
-    "no-empty": {
-      "count": 4
-    }
-  },
-  "one-part-missing/repair-notebook-file.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "one-part-missing/spare-study-desk.js": {
-    "no-empty": {
-      "count": 1
-    }
-  },
-  "one-part-missing/test-bay/desk.js": {
-    "no-empty": {
-      "count": 4
-    }
-  },
-  "one-part-missing/test-bay/station.js": {
-    "no-empty": {
-      "count": 2
-    }
-  },
-  "one-part-missing/work-orders.js": {
-    "no-empty": {
-      "count": 2
-    }
-  },
-  "puzzle-offline-worker.js": {
-    "no-empty": {
       "count": 1
     }
   },

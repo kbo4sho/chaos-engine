@@ -67,7 +67,9 @@ export function draftDesk(el, { campaign, orders, decodePrint, restore }) {
   function rememberEntry(id) {
     try {
       history.replaceState({ ...history.state, benchDraft: id }, '');
-    } catch {}
+    } catch {
+      // history.replaceState can throw in a sandboxed frame: the draft entry is not remembered.
+    }
   }
   function take() {
     const saved = active && store.read(active);

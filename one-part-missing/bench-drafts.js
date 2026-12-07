@@ -44,7 +44,9 @@ export function benchDrafts(getStorage) {
         const key = storage.key(i);
         if (key?.startsWith(draftPrefix)) ids.add(key.slice(draftPrefix.length));
       }
-    } catch {}
+    } catch {
+      // Storage unreadable (private mode): list no stored drafts, the session drafts above still count.
+    }
     return [...ids]
       .flatMap((id) => {
         const value = unpack(raw(id));

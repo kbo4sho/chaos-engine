@@ -53,7 +53,9 @@ function earn(stage) {
   memory.add(mark(lesson, stage));
   try {
     localStorage.setItem(mark(lesson, stage), '1');
-  } catch {}
+  } catch {
+    // Storage blocked: the in-memory mark above still counts this session.
+  }
 }
 const select = el('select');
 for (const group of new Set(lessons.map((l) => l.family))) {

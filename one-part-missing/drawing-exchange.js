@@ -155,7 +155,9 @@ export function setupDrawingExchange(M, getDraft, adopt) {
     let draft = null;
     try {
       if (file.size <= 1024) draft = readDrawingFile(await file.text());
-    } catch {}
+    } catch {
+      // Unreadable file: draft stays null and review() shows 'Drawing unavailable'.
+    }
     if (own === revision) review(draft);
   });
   return {

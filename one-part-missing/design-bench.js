@@ -63,7 +63,9 @@ export function setupDesignBench(M, playMachine) {
     origin = null;
   try {
     draft = readDesign(localStorage.getItem(draftKey));
-  } catch {}
+  } catch {
+    // Storage blocked or corrupt draft: start a fresh design.
+  }
   draft ??= freshDesign();
   selectLibrary(getDesignKit(draft.kit).level ? getDesignKit(draft.kit).stations.length : 0);
   kit.value = draft.kit;
@@ -214,7 +216,9 @@ export function setupDesignBench(M, playMachine) {
     exchange.refresh();
     try {
       localStorage.setItem(draftKey, encodeDesign(draft));
-    } catch {}
+    } catch {
+      // Storage full or blocked: the draft is not saved and play continues.
+    }
   }
   function change(next, reset = true) {
     const old = encodeDesign(draft);

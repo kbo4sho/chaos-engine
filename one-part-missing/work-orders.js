@@ -70,7 +70,9 @@ export function orderLog(getStorage) {
         const k = s.key(i);
         if (k?.startsWith(prefix)) add(k, s.getItem(k));
       }
-    } catch {}
+    } catch {
+      // Storage unreadable: use the in-memory entries below.
+    }
     for (const [k, v] of memory) add(k, v);
     return [...rows.values()];
   }
@@ -84,7 +86,9 @@ export function orderLog(getStorage) {
     try {
       getStorage().setItem(k, String(best));
       memory.delete(k);
-    } catch {}
+    } catch {
+      // Storage full or blocked: the value stays in memory.
+    }
   }
   function records(m) {
     const rows = read(m);

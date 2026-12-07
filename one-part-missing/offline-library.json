@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "version": "e307d4f72d1716af",
+  "version": "b44e5843bbbec5e2",
   "benchVersion": "9a4557e4cb48",
-  "bytes": 4523575,
+  "bytes": 4526636,
   "assets": [
     {
       "path": "engine/particles.js",
@@ -71,8 +71,8 @@
     },
     {
       "path": "one-part-missing/bench-drafts.js",
-      "size": 2811,
-      "hash": "6f996d1e85fae1ffc7099993273ec2afefede9a4c9850053cc7039eb71e60290"
+      "size": 2921,
+      "hash": "1caef57c0c9ebb6c7dd504369b645e2381bfc55c5ef077bc4974334a1ee6179c"
     },
     {
       "path": "one-part-missing/bench-edits.js",
@@ -151,8 +151,8 @@
     },
     {
       "path": "one-part-missing/control-room/console.js",
-      "size": 7299,
-      "hash": "701bf70f75943456a7efbdaa016d20190f5c159b6c02639c5fc957a4fc4c0b62"
+      "size": 7499,
+      "hash": "26e69c9c2d1ed86eb005e871feb8cc0a2346d147afac6499055d51ce5186b9bc"
     },
     {
       "path": "one-part-missing/control-room/desk.css",
@@ -161,8 +161,8 @@
     },
     {
       "path": "one-part-missing/control-room/desk.js",
-      "size": 18210,
-      "hash": "92c151614a1caa8e0b8cf8e497f8bb6943fdbcbbff6010c532772e3bd0e9985e"
+      "size": 18477,
+      "hash": "2872a06e1d4916974c5961af15558e03dd28b70e4f2e36871e6ba6c8a16f9665"
     },
     {
       "path": "one-part-missing/control-room/file.js",
@@ -181,8 +181,8 @@
     },
     {
       "path": "one-part-missing/design-bench.js",
-      "size": 12799,
-      "hash": "4141efdbfc4038b37f62cc79994174ddceeca39b130ae6c3a1f69c44450fcedb"
+      "size": 12947,
+      "hash": "f66f8f1f7e3e9a0bab3468acdeb0f25c38b6fe12551cf2d2e8cc4bc6b194003f"
     },
     {
       "path": "one-part-missing/devices.js",
@@ -211,8 +211,8 @@
     },
     {
       "path": "one-part-missing/discovery/desk.js",
-      "size": 14619,
-      "hash": "a46afed76a4c14aedf5385986e12abfadc6ac7fd2d2ad71314d61462ed9caaa8"
+      "size": 14698,
+      "hash": "efe3516498bdfbb6f95aecc7177abbe6b54479f60f2dd9acaec1cd7e936029cb"
     },
     {
       "path": "one-part-missing/discovery/double-desk.js",
@@ -226,8 +226,8 @@
     },
     {
       "path": "one-part-missing/discovery/double-records.js",
-      "size": 1505,
-      "hash": "5013f75f15dfbf0b56f793e7e4e35b43782defb0099e29dd470ed285029b27f1"
+      "size": 1709,
+      "hash": "41bb4887ad333052e86c9147714fa384d44c3735edad6925fb7877bf61689499"
     },
     {
       "path": "one-part-missing/discovery/double-rigs.js",
@@ -291,13 +291,13 @@
     },
     {
       "path": "one-part-missing/draft-desk.js",
-      "size": 4248,
-      "hash": "aadf174791cdf0d1a2fdc3ab1bef5e9f7112b2b56057188e652dc404989761fd"
+      "size": 4350,
+      "hash": "727a2d93f443fdaf9f556b36b3e7cfeb47e38bf8d4185cae45cfed24b7377b01"
     },
     {
       "path": "one-part-missing/drawing-exchange.js",
-      "size": 5628,
-      "hash": "b941931a6290de8131cfee794a54895f828218d26f3889f0738f8a73b588af5b"
+      "size": 5718,
+      "hash": "260d18c62bf3212fa01fc76be0bbf420a7f9ec057897b2ab0b95f2e8f1c23817"
     },
     {
       "path": "one-part-missing/drawing.js",
@@ -331,8 +331,8 @@
     },
     {
       "path": "one-part-missing/fault-desk/desk.js",
-      "size": 14922,
-      "hash": "14f94e2e019e4c75c7614cf9faa792c5210f424e430e366bcc4dc4add19390f1"
+      "size": 15045,
+      "hash": "32cebaa7e856b53eec8e4049bf9ec62708f9d959ced217e7a72124bcdbcf1f79"
     },
     {
       "path": "one-part-missing/fault-desk/index.html",
@@ -426,8 +426,8 @@
     },
     {
       "path": "one-part-missing/library.js",
-      "size": 5181,
-      "hash": "f88267fd69e70aa53665e5a285b0292f03dbceaf9dbd359886fb836844cc7d53"
+      "size": 5312,
+      "hash": "4a557694659be284227269cd8efaa4482fe0c9264f12bbd9736351e4fb0f904c"
     },
     {
       "path": "one-part-missing/machine-diagram.js",
@@ -446,8 +446,8 @@
     },
     {
       "path": "one-part-missing/match-cards.js",
-      "size": 6320,
-      "hash": "b826fa49877a042869c374a0675c527deec1d856a17f23af77f5d4739eddc1e0"
+      "size": 6370,
+      "hash": "79d06269e4227ac1985e7061d48fb19a77ab3425513b96ecfa948c7b110b7c56"
     },
     {
       "path": "one-part-missing/match-desk.js",
@@ -511,8 +511,8 @@
     },
     {
       "path": "one-part-missing/pair-training.js",
-      "size": 4440,
-      "hash": "14c74dd1e6cffba412adf4d19073e9545438c1fba38c375e6098d80cae400a16"
+      "size": 4565,
+      "hash": "bc72d0b32a6dddf0bffc2f938bb5bd1a1a7e0a29b79f4da4298bd40cff3d5d7e"
     },
     {
       "path": "one-part-missing/path-reader.js",
@@ -521,8 +521,8 @@
     },
     {
       "path": "one-part-missing/play.js",
-      "size": 59564,
-      "hash": "6d47af12d55609bb543a097fe20093e3405afbbd28dee2746e0668cad97138b0"
+      "size": 59853,
+      "hash": "8866f1b20350bf1631066a460f9fe61374179519f0f3384415754b252c86a622"
     },
     {
       "path": "one-part-missing/portable.js",
@@ -551,8 +551,8 @@
     },
     {
       "path": "one-part-missing/predictions.js",
-      "size": 5692,
-      "hash": "ad9bd4a182840544060d40aeb170ed6e8a837e4639c5423c7bfea3382bd51e7d"
+      "size": 5761,
+      "hash": "2743789ef1c4456622566290e50a8985e266884473b0635f8ffbb5b5a43906e4"
     },
     {
       "path": "one-part-missing/press-catalog.js",
@@ -586,8 +586,8 @@
     },
     {
       "path": "one-part-missing/race-book.js",
-      "size": 1781,
-      "hash": "ca3ee1d359c844d01f5ed82c926ac422d70ba43f7acc3951918371f0e62851e8"
+      "size": 2066,
+      "hash": "0147b7e61f010610439f89b24566fa51410fa61fc00ec4fbaae9e7e90da7a779"
     },
     {
       "path": "one-part-missing/relay-boards.js",
@@ -616,8 +616,8 @@
     },
     {
       "path": "one-part-missing/repair-notebook-file.js",
-      "size": 7914,
-      "hash": "dce513f9204cf097206da4831baab18d55a5ab380b4cbc6b370d12906b5c9b94"
+      "size": 7995,
+      "hash": "37e3b53239e734eece2bb182669e0713399157bcaf696211a56692c58d30677c"
     },
     {
       "path": "one-part-missing/repair-signal.js",
@@ -691,8 +691,8 @@
     },
     {
       "path": "one-part-missing/spare-study-desk.js",
-      "size": 6810,
-      "hash": "f09585d261c8bb173cba7f27cc057846c40cb0e8971bdb27b08ee2c9441f8f76"
+      "size": 6893,
+      "hash": "3d97a1950a207caa9847b2a1572a617b335c33f4cd2c606ed53337ac935ed67e"
     },
     {
       "path": "one-part-missing/spare-study.js",
@@ -711,8 +711,8 @@
     },
     {
       "path": "one-part-missing/test-bay/desk.js",
-      "size": 17150,
-      "hash": "617b10de59d1d00c990878004a4b66e627dbc63c308f55e02a3401a23656f7ec"
+      "size": 17422,
+      "hash": "d8fdcaa1a11cf6ed211aff5415e2c992693d4c8f28af7efb5c18177e9042b415"
     },
     {
       "path": "one-part-missing/test-bay/index.html",
@@ -721,8 +721,8 @@
     },
     {
       "path": "one-part-missing/test-bay/station.js",
-      "size": 4199,
-      "hash": "c8468cb7c212f02658638bcf91d4974ed400b6230a94993f89e84abc0c477419"
+      "size": 4338,
+      "hash": "0990c23839b570f29e8cbf67d97c2d0d7df5a01b5b7786fbe143a385f035f109"
     },
     {
       "path": "one-part-missing/tool-boards.js",
@@ -761,8 +761,8 @@
     },
     {
       "path": "one-part-missing/work-orders.js",
-      "size": 3826,
-      "hash": "48340dbae14d339a7ca44137b39646a7fed0108e8a89454c86a826fddf462021"
+      "size": 3959,
+      "hash": "cafc99c1494008f0bb7dd9b1b3eab0320f184235b4a36defc8b96b60c77b4e04"
     },
     {
       "path": "one-part-missing/workshop.js",
@@ -771,8 +771,8 @@
     },
     {
       "path": "puzzle-offline-worker.js",
-      "size": 9784,
-      "hash": "f99816a55886f8e113dd3c5c120cd323dee948a13ce7a9d5c358d191ad5d5007"
+      "size": 9865,
+      "hash": "6623dbaa10be9008aa23f019f35fd94180bca0693d8ee9370db2f1c8317d1470"
     },
     {
       "path": "save-codec.js",

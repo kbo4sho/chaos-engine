@@ -93,7 +93,9 @@ export function trainingBook(getStorage) {
     let raw = memory.get(id);
     try {
       raw ??= getStorage().getItem(id);
-    } catch {}
+    } catch {
+      // Storage unreadable: use the in-memory value.
+    }
     try {
       const r = JSON.parse(raw),
         step = course.steps[stage];
@@ -119,7 +121,9 @@ export function trainingBook(getStorage) {
     try {
       getStorage().setItem(id, value);
       memory.delete(id);
-    } catch {}
+    } catch {
+      // Storage full or blocked: the value stays in memory.
+    }
   }
   return { get, save };
 }

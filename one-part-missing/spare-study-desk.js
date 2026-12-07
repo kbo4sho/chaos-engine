@@ -115,7 +115,9 @@ export function setupSpareStudy(M, el) {
     memory.add(key);
     try {
       localStorage.setItem(key, '1');
-    } catch {}
+    } catch {
+      // Storage blocked: the in-memory mark above still counts this session.
+    }
     el('study-result').textContent =
       (correct
         ? 'Correct. '

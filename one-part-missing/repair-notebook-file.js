@@ -81,7 +81,9 @@ export function readNotebook(text) {
   let value;
   try {
     value = JSON.parse(text);
-  } catch {}
+  } catch {
+    // Not JSON: value stays undefined and the format check below rejects it.
+  }
   if (
     value?.format !== format ||
     value.version !== 1 ||

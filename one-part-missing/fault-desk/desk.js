@@ -61,7 +61,9 @@ function countFor(j) {
     let saved = memory.get(key);
     try {
       saved = localStorage.getItem(key) || saved;
-    } catch {}
+    } catch {
+      // Storage blocked: use the in-memory value.
+    }
     if (saved && /^[1-9]\d*$/.test(saved)) return n;
   }
   return null;
@@ -275,7 +277,9 @@ function finishService() {
     memory.set(key, String(recording.run.tick));
     try {
       localStorage.setItem(key, String(recording.run.tick));
-    } catch {}
+    } catch {
+      // Storage full or blocked: the record stays in memory.
+    }
     el('case-result').textContent =
       st.letter +
       ' · ' +

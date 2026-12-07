@@ -298,13 +298,17 @@ function saveDraft() {
   if (packaged) return;
   try {
     localStorage.setItem(draftPrefix + job.id, JSON.stringify(setting));
-  } catch {}
+  } catch {
+    // Storage full or blocked: the setting is not saved and play continues.
+  }
 }
 function recalledDraft(j) {
   try {
     const p = JSON.parse(localStorage.getItem(draftPrefix + j.id));
     if (legal(j, p)) return p;
-  } catch {}
+  } catch {
+    // Corrupt or unreadable draft: start from the default positions.
+  }
   return positions(j);
 }
 function changeSetup(next) {
@@ -420,7 +424,9 @@ function open() {
     let saved;
     try {
       saved = localStorage.getItem(lastPosition);
-    } catch {}
+    } catch {
+      // Storage blocked: open the first job.
+    }
     const j = jobs.find((j) => j.id === saved) || jobs[0];
     dest = { job: j, settings: null };
     if (!packaged) history.replaceState(null, '', '#' + j.id);
@@ -455,7 +461,9 @@ function open() {
   if (!packaged)
     try {
       localStorage.setItem(lastPosition, job.id);
-    } catch {}
+    } catch {
+      // Storage blocked: the last position is not remembered.
+    }
   el('bay-overlay').checked = false;
   el('bay-copy').hidden = true;
   renderDials();
