@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "version": "eb256314702a7001",
-  "benchVersion": "9a4557e4cb48",
-  "bytes": 4526827,
+  "version": "57c494cb3e968f4f",
+  "benchVersion": "8b967ae91300",
+  "bytes": 4526862,
   "assets": [
     {
       "path": "engine/particles.js",
@@ -81,8 +81,8 @@
     },
     {
       "path": "one-part-missing/bench-release.js",
-      "size": 536821,
-      "hash": "9a4557e4cb484306d54f83ce49092a4a2f631adb16edcfc46bc1db25ab6e284e"
+      "size": 536748,
+      "hash": "8b967ae91300aad84081be5a1b46c9865f8e413ab75f87507acf83dd9eb9eec1"
     },
     {
       "path": "one-part-missing/bench.css",
@@ -118,6 +118,11 @@
       "path": "one-part-missing/challenge-file.js",
       "size": 1240,
       "hash": "353f831f83586a22fcc1755a0df4a476570e5d094ada363934a7d174b46dc1d8"
+    },
+    {
+      "path": "one-part-missing/clamp.js",
+      "size": 182,
+      "hash": "c57a23ca33bacf0a3221ab20064ea0b65c99adfb1ae1268e3f87bc71e2f917d9"
     },
     {
       "path": "one-part-missing/classic-registration.js",
@@ -412,7 +417,7 @@
     {
       "path": "one-part-missing/index.html",
       "size": 40363,
-      "hash": "0a9df1944c6d2fec15b85bda6b6f2b584ed3c84493459edd2cefb7ce8f92498a"
+      "hash": "c0b0be8f33d04a20b238660afe6651d44caf124ceb4f6a455d0d53c23f671803"
     },
     {
       "path": "one-part-missing/learning.js",
@@ -466,8 +471,8 @@
     },
     {
       "path": "one-part-missing/mount-layout.js",
-      "size": 2604,
-      "hash": "b424516ac8b7866855eff285413afab62011d3aecc0d11c96026f5827c5d32fa"
+      "size": 2578,
+      "hash": "dc614c8656d6859fc762dc92317bdb310f210c636f50d9b73ee13db70c8cf0ea"
     },
     {
       "path": "one-part-missing/offline-workshop.js",
@@ -516,8 +521,8 @@
     },
     {
       "path": "one-part-missing/path-reader.js",
-      "size": 8969,
-      "hash": "24555a26d87eb5779fb5f0caff1bf9a58b067e01cbff25ea97e75ec7d5419ea6"
+      "size": 8945,
+      "hash": "6c5683a3b74342853e000507c5dd4ffb0cbbd4988dab55fe2e48962ed4cc48f7"
     },
     {
       "path": "one-part-missing/play.js",
@@ -756,8 +761,8 @@
     },
     {
       "path": "one-part-missing/transmissions.js",
-      "size": 6834,
-      "hash": "9823fc3897e45fdb51a4471d65e34bbcad58a77578e1edc4ef446c96e1e74dc9"
+      "size": 6810,
+      "hash": "7997de2275ddcd1a10393cfb5e94d45824acc00477d6c613e377feb115d1ef54"
     },
     {
       "path": "one-part-missing/work-orders.js",
