@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Roots that knip cannot discover by following imports. Everything reachable from them counts as used.
+  // `**/*.html` pulls in the page scripts; the verify drivers are run by hand (.cursor/skills/verify-chaos-engine).
+  // Findings that exist today live in knip-baseline.json (`npm run knip`); that list may only shrink.
+  "entry": [
+    "puzzle-offline-worker.js",
+    "engine/*.js",
+    "examples/*.js",
+    "one-part-missing/play.js",
+    "one-part-missing/press-worker.js",
+    "scripts/*.mjs",
+    "scripts/lib/chaos-verify-drive.mjs",
+    "__tests__/**/*.test.js",
+    "**/*.html"
+  ],
+  // The minified bundle is generated from play.js by scripts/build-puzzle-bench.mjs.
+  "project": ["**/*.{js,mjs}", "!vendor/**", "!one-part-missing/bench-release.js"]
+}

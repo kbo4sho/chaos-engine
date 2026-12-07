@@ -1,0 +1,2 @@
+# Tracked .js/.mjs files that fail `node --check` today, one path per line.
+# This list may only shrink: never add a file here, fix its syntax instead.

@@ -1,0 +1,256 @@
+{
+  "__tests__/field-course.test.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "examples/rube-machines.js": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "one-part-missing/bench-drafts.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "one-part-missing/control-room/console.js": {
+    "no-empty": {
+      "count": 3
+    }
+  },
+  "one-part-missing/control-room/desk.js": {
+    "no-empty": {
+      "count": 4
+    }
+  },
+  "one-part-missing/design-bench.js": {
+    "no-empty": {
+      "count": 2
+    }
+  },
+  "one-part-missing/discovery/desk.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "one-part-missing/discovery/double-records.js": {
+    "no-empty": {
+      "count": 3
+    }
+  },
+  "one-part-missing/draft-desk.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "one-part-missing/drawing-exchange.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "one-part-missing/fault-desk/desk.js": {
+    "no-empty": {
+      "count": 2
+    }
+  },
+  "one-part-missing/gifenc.js": {
+    "no-redeclare": {
+      "count": 3
+    },
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "one-part-missing/library.js": {
+    "no-empty": {
+      "count": 2
+    }
+  },
+  "one-part-missing/match-cards.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "one-part-missing/pair-training.js": {
+    "no-empty": {
+      "count": 2
+    }
+  },
+  "one-part-missing/play.js": {
+    "no-empty": {
+      "count": 4
+    }
+  },
+  "one-part-missing/predictions.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "one-part-missing/race-book.js": {
+    "no-empty": {
+      "count": 4
+    }
+  },
+  "one-part-missing/repair-notebook-file.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "one-part-missing/spare-study-desk.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "one-part-missing/test-bay/desk.js": {
+    "no-empty": {
+      "count": 4
+    }
+  },
+  "one-part-missing/test-bay/station.js": {
+    "no-empty": {
+      "count": 2
+    }
+  },
+  "one-part-missing/work-orders.js": {
+    "no-empty": {
+      "count": 2
+    }
+  },
+  "puzzle-offline-worker.js": {
+    "no-empty": {
+      "count": 1
+    }
+  },
+  "scripts/author-assembly-course.mjs": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "scripts/author-pair-course.mjs": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "scripts/author-sort-course.mjs": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "scripts/lib/author-relay-boards.mjs": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "scripts/lib/chaos-verify-drive.mjs": {
+    "no-undef": {
+      "count": 43
+    },
+    "no-useless-assignment": {
+      "count": 1
+    }
+  },
+  "scripts/lib/verify-assembly-course.mjs": {
+    "no-undef": {
+      "count": 2
+    }
+  },
+  "scripts/lib/verify-clockwork-course.mjs": {
+    "no-undef": {
+      "count": 8
+    }
+  },
+  "scripts/lib/verify-design-bench.mjs": {
+    "no-undef": {
+      "count": 4
+    }
+  },
+  "scripts/lib/verify-discovery.mjs": {
+    "no-unused-vars": {
+      "count": 1
+    }
+  },
+  "scripts/lib/verify-drive-course.mjs": {
+    "no-undef": {
+      "count": 12
+    }
+  },
+  "scripts/lib/verify-experiment-exchange.mjs": {
+    "no-undef": {
+      "count": 8
+    }
+  },
+  "scripts/lib/verify-field-course.mjs": {
+    "no-undef": {
+      "count": 8
+    }
+  },
+  "scripts/lib/verify-flight-course.mjs": {
+    "no-undef": {
+      "count": 10
+    }
+  },
+  "scripts/lib/verify-grand-relays.mjs": {
+    "no-undef": {
+      "count": 10
+    }
+  },
+  "scripts/lib/verify-native-sandbox.mjs": {
+    "no-undef": {
+      "count": 30
+    }
+  },
+  "scripts/lib/verify-offline-workshop.mjs": {
+    "no-undef": {
+      "count": 2
+    }
+  },
+  "scripts/lib/verify-one-part-missing.mjs": {
+    "no-undef": {
+      "count": 10
+    },
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "scripts/lib/verify-paired-repairs.mjs": {
+    "no-undef": {
+      "count": 4
+    }
+  },
+  "scripts/lib/verify-puzzle-campaign.mjs": {
+    "no-undef": {
+      "count": 2
+    }
+  },
+  "scripts/lib/verify-qualification-course.mjs": {
+    "no-undef": {
+      "count": 4
+    }
+  },
+  "scripts/lib/verify-rigging-course.mjs": {
+    "no-undef": {
+      "count": 10
+    }
+  },
+  "scripts/lib/verify-sorting-course.mjs": {
+    "no-undef": {
+      "count": 8
+    }
+  },
+  "scripts/lib/verify-tool-course.mjs": {
+    "no-undef": {
+      "count": 8
+    }
+  },
+  "scripts/lib/verify-tool-press.mjs": {
+    "no-undef": {
+      "count": 2
+    }
+  },
+  "scripts/lib/verify-work-orders.mjs": {
+    "no-undef": {
+      "count": 4
+    }
+  }
+}
