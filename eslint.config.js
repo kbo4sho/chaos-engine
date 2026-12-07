@@ -10,6 +10,9 @@ const baseRules = {
   'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none', ignoreRestSiblings: true }],
 };
 
+// Variables the tests fill with file contents (index.html, save-codec.js, ...) or slices of them.
+const SOURCE_TEXT = String.raw`/^(scriptContent|source|html|sandboxHtml|opmHtml|flagsScript|flagsSrc|pulseSource|codec|examples|bench|\w+Section)$/`;
+
 export default [
   {
     ignores: [
@@ -42,6 +45,22 @@ export default [
     languageOptions: {
       sourceType: 'module',
       globals: { ...globals.node, ...globals.vitest },
+    },
+  },
+  // Tests read index.html and other source as text and assert on substrings. Those pass while the feature is broken.
+  // Existing ones are baselined and may only shrink. New behavior needs a test that runs it
+  // (see __tests__/mount-layout.test.js, save-codec.test.js, particle-pool.test.js for the pattern).
+  {
+    files: ['__tests__/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: `CallExpression[callee.property.name=/^(toContain|toMatch|toMatchInlineSnapshot)$/][callee.object.callee.name='expect'][callee.object.arguments.0.name=${SOURCE_TEXT}], CallExpression[callee.property.name=/^(toContain|toMatch)$/][callee.object.object.callee.name='expect'][callee.object.object.arguments.0.name=${SOURCE_TEXT}]`,
+          message:
+            "Don't assert on source text (toContain/toMatch on the file contents). Run the code and assert on what it does, as in __tests__/mount-layout.test.js. A substring check passes while the feature is broken.",
+        },
+      ],
     },
   },
 ];
