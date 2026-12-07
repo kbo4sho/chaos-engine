@@ -1,0 +1,18 @@
+[
+  "exports:flags.js:applyDom",
+  "exports:flags.js:isEnabled",
+  "exports:one-part-missing/campaign-layout.js:levelId",
+  "exports:one-part-missing/control-room/console.js:pulse",
+  "exports:one-part-missing/drive-art.js:drawTrack",
+  "exports:one-part-missing/flight-course.js:flightMachine",
+  "exports:one-part-missing/gifenc.js:default",
+  "exports:one-part-missing/gifenc.js:nearestColor",
+  "exports:one-part-missing/gifenc.js:nearestColorIndex",
+  "exports:one-part-missing/gifenc.js:nearestColorIndexWithDistance",
+  "exports:one-part-missing/gifenc.js:prequantize",
+  "exports:one-part-missing/gifenc.js:snapColorsToPalette",
+  "exports:one-part-missing/library.js:positionKey",
+  "exports:one-part-missing/replay-clip.js:clipTimeline",
+  "exports:one-part-missing/workshop.js:drawClassic",
+  "exports:scripts/lib/verify-native-sandbox.mjs:nativeSandboxJourneys"
+]
