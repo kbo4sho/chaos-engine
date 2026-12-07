@@ -4,6 +4,8 @@
 import js from '@eslint/js';
 import globals from 'globals';
 
+// no-empty (from recommended) rejects `catch {}`. Fix: put a comment in the block saying why ignoring the error is safe,
+// or handle/rethrow it. A comment-only block passes.
 // Recommended rules, minus unused function arguments and unused catch bindings (both are idiomatic here).
 const baseRules = {
   ...js.configs.recommended.rules,
