@@ -205,7 +205,7 @@ export function performanceBook(storage) {
         if (k?.startsWith(prefix) && Number(k.slice(prefix.length)) > tick) s.removeItem(k);
       }
     } catch {
-      // Storage unavailable: nothing stored to prune.
+      // Write or prune threw. If the write failed, the record stays in memory; if only pruning failed, the new record is already stored.
     }
   }
   return { best, save, completed: () => new Set(read().keys()) };

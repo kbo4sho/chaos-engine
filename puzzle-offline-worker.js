@@ -59,7 +59,7 @@ function emit(port, value) {
   try {
     port.postMessage(value);
   } catch {
-    // The page may be gone (closed port): a lost status message is harmless.
+    // The MessagePort is closed (the page went away or closed the channel). A progress or completion message that cannot be delivered is safe to drop.
   }
 }
 function progress(job) {

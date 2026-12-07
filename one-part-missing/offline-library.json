@@ -1,8 +1,8 @@
 {
   "format": 1,
-  "version": "b44e5843bbbec5e2",
+  "version": "eb256314702a7001",
   "benchVersion": "9a4557e4cb48",
-  "bytes": 4526636,
+  "bytes": 4526827,
   "assets": [
     {
       "path": "engine/particles.js",
@@ -151,8 +151,8 @@
     },
     {
       "path": "one-part-missing/control-room/console.js",
-      "size": 7499,
-      "hash": "26e69c9c2d1ed86eb005e871feb8cc0a2346d147afac6499055d51ce5186b9bc"
+      "size": 7582,
+      "hash": "d43d89e099fee1e9e2f2a2a42f7047f28fd773134aaf12509bd5fa8c20c4a7ff"
     },
     {
       "path": "one-part-missing/control-room/desk.css",
@@ -586,8 +586,8 @@
     },
     {
       "path": "one-part-missing/race-book.js",
-      "size": 2066,
-      "hash": "0147b7e61f010610439f89b24566fa51410fa61fc00ec4fbaae9e7e90da7a779"
+      "size": 2100,
+      "hash": "4d03a8cb9dfd291d83f6a18978aa3dfbe427b4c32eb0cc55fd85a54258760fe2"
     },
     {
       "path": "one-part-missing/relay-boards.js",
@@ -771,8 +771,8 @@
     },
     {
       "path": "puzzle-offline-worker.js",
-      "size": 9865,
-      "hash": "6623dbaa10be9008aa23f019f35fd94180bca0693d8ee9370db2f1c8317d1470"
+      "size": 9939,
+      "hash": "4f8e4a165088b2720993479a48205a1c5b021d525c32ac627bbd8ba960d6b73e"
     },
     {
       "path": "save-codec.js",

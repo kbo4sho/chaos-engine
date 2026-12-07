@@ -44,7 +44,7 @@ export function raceBook(getStorage, limit = 12) {
       try {
         getStorage().removeItem(racePrefix + stale.route);
       } catch {
-        // Storage blocked: the stale entry stays stored and is dropped on a later save.
+        // removeItem failed. Memory already forgot this route; the stored key remains until a later keep() can delete it.
       }
     }
   }
