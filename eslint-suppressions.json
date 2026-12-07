@@ -1,7 +1,22 @@
 {
+  "__tests__/chaos-engine.test.js": {
+    "no-restricted-syntax": {
+      "count": 1703
+    }
+  },
+  "__tests__/example-scenes.test.js": {
+    "no-restricted-syntax": {
+      "count": 6
+    }
+  },
   "__tests__/field-course.test.js": {
     "no-unused-vars": {
       "count": 1
+    }
+  },
+  "__tests__/flags.test.js": {
+    "no-restricted-syntax": {
+      "count": 6
     }
   },
   "examples/rube-machines.js": {
