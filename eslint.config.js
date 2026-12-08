@@ -41,6 +41,20 @@ export default [
     files: ['engine/**', 'examples/**', 'save-codec.js'],
     languageOptions: { sourceType: 'script' },
   },
+  // One Part Missing shares one clamp (one-part-missing/clamp.js); a local copy is the weed this rule pulls.
+  {
+    files: ['one-part-missing/**/*.js'],
+    ignores: ['one-part-missing/clamp.js'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "VariableDeclarator[id.name='clamp'], FunctionDeclaration[id.name='clamp']",
+          message: "Don't define clamp here. Import { clamp } from one-part-missing/clamp.js (e.g. './clamp.js').",
+        },
+      ],
+    },
+  },
   // Node code: server, scripts, tests, configs.
   {
     files: ['server.js', 'vitest.config.js', 'scripts/**', '__tests__/**'],

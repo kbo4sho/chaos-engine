@@ -1,5 +1,6 @@
 // Bench transmissions join actual Matter bodies. Motor and ratchet act on a single shaft.
 // Other links exchange angular or linear momentum between their named endpoints.
+import { clamp } from './clamp.js';
 export const transmissions = {
   motor: { name: 'Motor', description: 'Drive one shaft toward a set speed' },
   gearbox: { name: 'Gearbox', description: 'Mesh opposite rim speeds' },
@@ -40,7 +41,6 @@ export function addTransmissions(M, world, items) {
   }
   return result;
 }
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export function installTransmissions(M, engine, scene, onUse) {
   const signal = (c, action) => {
     if (c.drive.active) return;

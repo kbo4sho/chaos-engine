@@ -1,5 +1,6 @@
 // Each point is one recorded 1/60 s physics frame. A teleport splits a path
 // into two strokes, so the empty space between the portals cannot be picked.
+import { clamp } from './clamp.js';
 export function recordedPath(film, index, kind, name, dashed = false) {
   const shape = film.items[index].shape;
   const rim = kind === 'rim' || (kind === 'marble' && shape.flywheel);
@@ -45,7 +46,6 @@ export function filmPaths(film, owner = '', dashed = false) {
   return traces;
 }
 const fullView = () => [0, 0, 720, 400];
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 export function pathPasses(trace, x, y, radius, current, sx = 1, sy = 1) {
   const passes = [];
   let pass = null;

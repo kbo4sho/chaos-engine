@@ -91,6 +91,7 @@ const modules = [
   'coach-desk',
   'focus',
   'mount-layout',
+  'clamp',
   'mechanical-art',
   'asset-source',
   'portable',
