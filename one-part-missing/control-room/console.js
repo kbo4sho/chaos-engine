@@ -176,9 +176,13 @@ export function performanceBook(storage) {
           try {
             const r = JSON.parse(s.getItem(k));
             if (k === recordPrefix + r.id + '/' + r.tick) add(r);
-          } catch {}
+          } catch {
+            // Skip a record that is not valid JSON.
+          }
       }
-    } catch {}
+    } catch {
+      // Storage unreadable: fall back to the in-memory records below.
+    }
     for (const rec of memory.values()) add(rec);
     return best;
   }
@@ -200,7 +204,9 @@ export function performanceBook(storage) {
         const k = s.key(i);
         if (k?.startsWith(prefix) && Number(k.slice(prefix.length)) > tick) s.removeItem(k);
       }
-    } catch {}
+    } catch {
+      // Write or prune threw. If the write failed, the record stays in memory; if only pruning failed, the new record is already stored.
+    }
   }
   return { best, save, completed: () => new Set(read().keys()) };
 }

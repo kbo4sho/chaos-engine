@@ -324,14 +324,18 @@ function saveDraft() {
   if (!packaged)
     try {
       localStorage.setItem(draftPrefix + job.id, JSON.stringify(plan));
-    } catch {}
+    } catch {
+      // Storage full or blocked: the draft is not saved and play continues.
+    }
 }
 function loadDraft(j) {
   if (!packaged)
     try {
       const cues = JSON.parse(localStorage.getItem(draftPrefix + j.id));
       if (validCues(j, cues)) return cues;
-    } catch {}
+    } catch {
+      // Corrupt or unreadable draft: start from blank cues.
+    }
   return blankCues(j);
 }
 function rows() {
@@ -438,7 +442,9 @@ function openJob(next, cues) {
   if (!packaged)
     try {
       localStorage.setItem(savedPosition, job.id);
-    } catch {}
+    } catch {
+      // Storage blocked: the last position is not remembered.
+    }
 }
 function route() {
   if (packaged) {
@@ -453,7 +459,9 @@ function route() {
     let j;
     try {
       j = jobById.get(localStorage.getItem(savedPosition));
-    } catch {}
+    } catch {
+      // Storage blocked: open the first job.
+    }
     j ??= jobs[0];
     dest = { job: j, cues: null };
     history.replaceState(null, '', '#' + j.id);

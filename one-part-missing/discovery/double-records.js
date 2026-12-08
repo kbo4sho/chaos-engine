@@ -12,7 +12,9 @@ export function doubleRecords(getStorage) {
         if (!raw) {
           try {
             raw = getStorage().getItem(key);
-          } catch {}
+          } catch {
+            // Storage unreadable: use the in-memory copy.
+          }
         }
         if (!raw) continue;
         try {
@@ -21,7 +23,9 @@ export function doubleRecords(getStorage) {
             continue;
           if (!top || count > top.count || (count === top.count && error < top.error))
             top = { settings: [a, b], count, error };
-        } catch {}
+        } catch {
+          // Skip a stored record that is not valid JSON.
+        }
       }
     return top;
   }
@@ -36,7 +40,9 @@ export function doubleRecords(getStorage) {
     try {
       getStorage().setItem(key, raw);
       memory.delete(key);
-    } catch {}
+    } catch {
+      // Storage full or blocked: the record stays in memory.
+    }
   }
   return { best, save };
 }

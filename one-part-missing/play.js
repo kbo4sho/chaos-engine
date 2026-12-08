@@ -242,7 +242,9 @@ function startAudio() {
       audio ||= new Context();
       if (audio.state === 'suspended') audio.resume().catch(() => {});
     }
-  } catch {}
+  } catch {
+    // No audio context (autoplay policy or unsupported browser): the game stays silent.
+  }
 }
 function drawBench() {
   if (!run) return;
@@ -1231,7 +1233,9 @@ function navigate(resolved, id, announce = false, sharedFit = null, race = null,
     try {
       const data = JSON.parse(document.body.dataset.repair);
       if (validMove(machine, data)) enclosedReplay = data;
-    } catch {}
+    } catch {
+      // Missing or malformed replay data: play without an enclosed replay.
+    }
   }
   setEditorMachine(machine);
   designBench.navigate(machine);
@@ -1256,12 +1260,16 @@ function navigate(resolved, id, announce = false, sharedFit = null, race = null,
   let lastPrint;
   try {
     lastPrint = localStorage.getItem('chaos.one-part-missing.last-print.v1');
-  } catch {}
+  } catch {
+    // Storage blocked: there is no last print.
+  }
   if (!machines.includes(machine) && !machine.contract) {
     lastPrint = machine.id;
     try {
       localStorage.setItem('chaos.one-part-missing.last-print.v1', lastPrint);
-    } catch {}
+    } catch {
+      // Storage blocked: the last print is not remembered.
+    }
   }
   const validLast = Boolean(decodePrint(lastPrint || ''));
   $('last-print').hidden = !validLast || lastPrint === machine.id;

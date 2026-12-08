@@ -58,7 +58,9 @@ function info(job) {
 function emit(port, value) {
   try {
     port.postMessage(value);
-  } catch {}
+  } catch {
+    // The MessagePort is closed (the page went away or closed the channel). A progress or completion message that cannot be delivered is safe to drop.
+  }
 }
 function progress(job) {
   for (const p of job.ports) emit(p, info(job));

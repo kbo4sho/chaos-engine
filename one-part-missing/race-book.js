@@ -13,7 +13,9 @@ export function raceBook(getStorage, limit = 12) {
           const existing = entries.get(route);
           if (!existing || at >= existing.at) entries.set(route, { route, at, source });
         }
-      } catch {}
+      } catch {
+        // Skip an entry that is not valid JSON.
+      }
     };
     try {
       const store = getStorage();
@@ -21,7 +23,9 @@ export function raceBook(getStorage, limit = 12) {
         const key = store.key(i);
         if (key?.startsWith(racePrefix)) add(key.slice(racePrefix.length), store.getItem(key));
       }
-    } catch {}
+    } catch {
+      // Storage unreadable: use the in-memory entries below.
+    }
     for (const [route, value] of memory) add(route, value);
     return [...entries.values()].sort((a, b) => b.at - a.at || a.route.localeCompare(b.route));
   }
@@ -32,12 +36,16 @@ export function raceBook(getStorage, limit = 12) {
     try {
       getStorage().setItem(racePrefix + route, value);
       memory.delete(route);
-    } catch {}
+    } catch {
+      // Storage full or blocked: the entry stays in memory.
+    }
     for (const stale of rows().slice(limit)) {
       memory.delete(stale.route);
       try {
         getStorage().removeItem(racePrefix + stale.route);
-      } catch {}
+      } catch {
+        // removeItem failed. Memory already forgot this route; the stored key remains until a later keep() can delete it.
+      }
     }
   }
   return { keep, recent: () => rows().slice(0, limit) };

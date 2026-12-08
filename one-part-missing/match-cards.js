@@ -142,7 +142,9 @@ export function matchBook(getStorage, M) {
         const k = store.key(i);
         if (k?.startsWith(key)) codes.add(k.slice(key.length));
       }
-    } catch {}
+    } catch {
+      // Storage unreadable: no saved codes.
+    }
     let top = null;
     for (const code of codes) {
       const m = match.card.rounds[round],

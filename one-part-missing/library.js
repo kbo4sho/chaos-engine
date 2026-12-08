@@ -81,7 +81,9 @@ export function chooseStart(records) {
   let prior;
   try {
     prior = JSON.parse(localStorage.getItem(positionKey));
-  } catch {}
+  } catch {
+    // Storage blocked or corrupt: start from the default route.
+  }
   return startRoute(prior, records);
 }
 export function rememberRoute(m, guided) {
@@ -95,7 +97,9 @@ export function rememberRoute(m, guided) {
   if (route)
     try {
       localStorage.setItem(positionKey, JSON.stringify({ route, id: m.id }));
-    } catch {}
+    } catch {
+      // Storage blocked: the position is not remembered.
+    }
 }
 export function setupFinder(el) {
   const query = el('find-query'),

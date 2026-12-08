@@ -90,7 +90,9 @@ export function certificates(storage) {
     if (!rec)
       try {
         rec = JSON.parse(storage().getItem(stampPrefix + job.id));
-      } catch {}
+      } catch {
+        // Unreadable or corrupt stamp: treated as no stamp.
+      }
     return rec &&
       legal(job, rec.settings) &&
       Array.isArray(rec.ticks) &&
@@ -113,7 +115,9 @@ export function certificates(storage) {
       try {
         storage().setItem(stampPrefix + job.id, JSON.stringify(record));
         memory.delete(job.id);
-      } catch {}
+      } catch {
+        // Storage full or blocked: the record stays in memory.
+      }
     },
   };
 }
